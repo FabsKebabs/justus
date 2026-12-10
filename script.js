@@ -1,3 +1,177 @@
+// ---- Direct TMDB / AniList API access (no backend needed) ----
+const TMDB_TOKEN="eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJlY2E2OTQ2NzViNDJjYTdhZGJiM2UyNjdiNjUwMzMwMSIsIm5iZiI6MTczOTIzNDQ1OC4zNDIwMDAyLCJzdWIiOiI2N2FhOWM5YTdjOTkxMDgxNGY5YjkyM2EiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.8qwpnBHSrLxJD1Wh8s9YjpuIjI7M_MgKzLuB6AH5xJs";
+const TMDB_BASE="https://api.themoviedb.org/3/";
+const ANILIST_URL="https://graphql.anilist.co";
+const animeMediaCache={};
+
+async function tmdbFetch(path,params={}){
+  const url=new URL(TMDB_BASE+path);
+  url.searchParams.set("language","en-US");
+  Object.entries(params).forEach(([key,value])=>url.searchParams.set(key,value));
+  const response=await fetch(url.toString(),{headers:{Accept:"application/json",Authorization:"Bearer "+TMDB_TOKEN}});
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok){
+    const message=(response.status===401||response.status===403)?"TMDB rejected the configured credentials.":(response.status===429?"TMDB rate limit reached. Try again shortly.":"TMDB could not complete the request.");
+    throw new Error(message);
+  }
+  return payload;
+}
+
+async function anilistFetch(query,variables){
+  const response=await fetch(ANILIST_URL,{
+    method:"POST",
+    headers:{Accept:"application/json","Content-Type":"application/json"},
+    body:JSON.stringify({query,variables})
+  });
+  const payload=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error("AniList is temporarily unavailable.");
+  return payload;
+}
+
+async function fetchTmdbCatalog(apiType,page,query){
+  const safePage=Math.min(Math.max(page,1),500);
+  const endpoint=query?"search/"+apiType:apiType+"/popular";
+  const params={page:String(safePage)};
+  if(query){ params.query=query.slice(0,120); params.include_adult="false"; }
+  const payload=await tmdbFetch(endpoint,params);
+  const results=(payload.results||[]).filter(item=>{
+    const title=item.title||item.name;
+    return title&&Number.isInteger(item.id)&&!item.adult;
+  }).map(item=>{
+    const title=item.title||item.name;
+    const releaseDate=item.release_date||item.first_air_date||"";
+    return {id:item.id,title,year:releaseDate.slice(0,4),poster_path:item.poster_path,backdrop_path:item.backdrop_path};
+  });
+  return {
+    page:payload.page||safePage,
+    total_pages:Math.max(1,Math.min(500,payload.total_pages||1)),
+    total_results:payload.total_results||results.length,
+    results
+  };
+}
+
+async function fetchAnimeCatalog(page,query){
+  const safePage=Math.min(Math.max(page,1),500);
+  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String) {
+    Page(page: $page, perPage: $perPage) {
+      pageInfo { currentPage lastPage total }
+      media(type: ANIME, sort: POPULARITY_DESC, search: $search, isAdult: false) {
+        id
+        title { english romaji }
+        coverImage { large }
+        bannerImage
+        startDate { year }
+        genres
+        episodes
+      }
+    }
+  }`;
+  const payload=await anilistFetch(graphqlQuery,{page:safePage,perPage:20,search:query?query.slice(0,120):null});
+  const pageData=(payload.data&&payload.data.Page)||{};
+  const pageInfo=pageData.pageInfo||{};
+  const results=(pageData.media||[]).filter(item=>{
+    const titleData=item.title||{};
+    return (titleData.english||titleData.romaji)&&Number.isInteger(item.id);
+  }).map(item=>{
+    const titleData=item.title||{};
+    return {
+      id:item.id,
+      title:titleData.english||titleData.romaji,
+      year:String((item.startDate&&item.startDate.year)||"Year unknown"),
+      poster_path:item.coverImage&&item.coverImage.large,
+      backdrop_path:item.bannerImage,
+      genre:(item.genres&&item.genres[0])||"Anime",
+      episodes:item.episodes
+    };
+  });
+  return {
+    page:pageInfo.currentPage||safePage,
+    total_pages:pageInfo.lastPage||1,
+    total_results:pageInfo.total||results.length,
+    results
+  };
+}
+
+async function fetchTvSeasons(showId){
+  const payload=await tmdbFetch("tv/"+showId);
+  const seasons=(payload.seasons||[]).filter(item=>Number.isInteger(item.season_number)&&item.season_number>0)
+    .map(item=>({season_number:item.season_number,name:item.name,episode_count:item.episode_count||0}));
+  return {seasons};
+}
+
+async function fetchTvEpisodes(showId,seasonNumber){
+  const payload=await tmdbFetch("tv/"+showId+"/season/"+seasonNumber);
+  const episodes=(payload.episodes||[]).filter(item=>Number.isInteger(item.episode_number)&&item.episode_number>0)
+    .map(item=>({episode_number:item.episode_number,name:item.name||("Episode "+item.episode_number),runtime:item.runtime,overview:item.overview||"",still_path:item.still_path}));
+  return {episodes};
+}
+
+async function fetchAnimeMedia(mediaId){
+  if(animeMediaCache[mediaId]) return animeMediaCache[mediaId];
+  const graphqlQuery=`query ($id: Int) {
+    Media(id: $id, type: ANIME) {
+      id
+      format
+      episodes
+      title { english romaji }
+      coverImage { large }
+      startDate { year }
+      relations {
+        edges {
+          relationType
+          node {
+            id type format episodes
+            title { english romaji }
+            coverImage { large }
+            startDate { year }
+          }
+        }
+      }
+    }
+  }`;
+  const payload=await anilistFetch(graphqlQuery,{id:mediaId});
+  const media=payload.data&&payload.data.Media;
+  if(!media) throw new Error("Anime season data was not found.");
+  animeMediaCache[mediaId]=media;
+  return media;
+}
+
+function animeSeasonRecord(media){
+  const titleData=media.title||{};
+  return {
+    id:media.id,
+    title:titleData.english||titleData.romaji||"Anime season",
+    episodes:media.episodes,
+    year:media.startDate&&media.startDate.year,
+    poster_path:media.coverImage&&media.coverImage.large
+  };
+}
+
+async function fetchAnimeSeasons(mediaId){
+  const seasons={};
+  const pending=[mediaId];
+  const visited=new Set();
+  while(pending.length&&visited.size<20){
+    const currentId=pending.shift();
+    if(visited.has(currentId)) continue;
+    visited.add(currentId);
+    const media=await fetchAnimeMedia(currentId);
+    const record=animeSeasonRecord(media);
+    seasons[record.id]=record;
+    const edges=(media.relations&&media.relations.edges)||[];
+    for(const edge of edges){
+      const node=edge.node||{};
+      if((edge.relationType==="PREQUEL"||edge.relationType==="SEQUEL")&&node.type==="ANIME"&&["TV","TV_SHORT","ONA"].includes(node.format)&&Number.isInteger(node.id)){
+        seasons[node.id]=animeSeasonRecord(node);
+        if(!visited.has(node.id)) pending.push(node.id);
+      }
+    }
+  }
+  const ordered=Object.values(seasons).sort((a,b)=>((a.year||9999)-(b.year||9999))||(a.id-b.id));
+  return {seasons:ordered};
+}
+// ---- end direct API access ----
+
 const views={
   movies:{title:"Movies",type:"Movie",source:"tmdb",apiType:"movie",eyebrow:"POPULAR FILMS",note:"TMDB catalog"},
   tv:{title:"TV Shows",type:"TV",source:"tmdb",apiType:"tv",eyebrow:"SERIES TO WATCH",note:"TMDB catalog"},
@@ -185,14 +359,8 @@ async function loadCatalog(page=1,query=searchQuery){
   grid.replaceChildren();
   pagination.replaceChildren();
   status.textContent="Loading titles…";
-  const endpoint=view.source==="anilist"?"/api/anime":"/api/tmdb";
-  const params=new URLSearchParams({page:String(page)});
-  if(view.source==="tmdb") params.set("type",view.apiType);
-  if(query) params.set("query",query);
   try{
-    const response=await fetch(endpoint+"?"+params.toString());
-    const payload=await response.json();
-    if(!response.ok) throw new Error(payload.error||"Catalog request failed.");
+    const payload=view.source==="anilist"?await fetchAnimeCatalog(page,query):await fetchTmdbCatalog(view.apiType,page,query);
     if(version!==requestVersion) return;
     state.page=Math.max(1,Number(payload.page)||page);
     state.totalPages=Math.max(1,Math.min(500,Number(payload.total_pages)||1));
@@ -338,9 +506,7 @@ async function loadTvEpisodes(showId,seasonNumber,version=episodeRequestVersion)
   episodeList.replaceChildren();
   loadMoreEpisodes.hidden=true;
   try{
-    const response=await fetch("/api/tv/"+showId+"/season/"+seasonNumber);
-    const payload=await response.json();
-    if(!response.ok) throw new Error(payload.error||"Could not load this season.");
+    const payload=await fetchTvEpisodes(showId,seasonNumber);
     if(version!==episodeRequestVersion) return;
     availableEpisodes=payload.episodes||[];
     renderEpisodeList();
@@ -355,9 +521,7 @@ async function loadTvSeasons(item,preferredSeason){
   episodeStatus.textContent="Loading seasons…";
   seasonSelect.disabled=true;
   try{
-    const response=await fetch("/api/tv/"+item.tmdbId+"/seasons");
-    const payload=await response.json();
-    if(!response.ok) throw new Error(payload.error||"Could not load seasons.");
+    const payload=await fetchTvSeasons(item.tmdbId);
     if(version!==episodeRequestVersion) return;
     const seasons=payload.seasons||[];
     fillOptions(seasonSelect,seasons.map(season=>({value:season.season_number,label:season.name||"Season "+season.season_number})));
@@ -376,9 +540,7 @@ async function loadAnimeSeasons(item,preferredId){
   seasonSelect.disabled=true;
   episodeStatus.textContent="Loading seasons…";
   try{
-    const response=await fetch("/api/anime/"+item.anilistId+"/seasons");
-    const payload=await response.json();
-    if(!response.ok) throw new Error(payload.error||"Could not load anime seasons.");
+    const payload=await fetchAnimeSeasons(item.anilistId);
     if(version!==episodeRequestVersion) return;
     animeSeasons=(payload.seasons||[]).map((season,index)=>({
       title:season.title,
