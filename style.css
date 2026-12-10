@@ -201,6 +201,7 @@ footer p{font-size:11px;color:#777b88}
 @keyframes weflix-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
 
 .catalog-filters{display:flex;gap:12px;margin:-4px 0 18px;flex-wrap:wrap}
+.catalog-filters[hidden]{display:none}
 .filter-field{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:#9296a2;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .filter-field select{background:#14151c;color:#fff;border:1px solid #ffffff1e;border-radius:6px;padding:7px 10px;font-size:13px;font-weight:600;min-width:140px;cursor:pointer}
 .filter-field select:focus-visible{outline:2px solid var(--red);outline-offset:1px}
