@@ -266,7 +266,8 @@ const GENRES={
 const views={
   movies:{title:"Movies",type:"Movie",source:"tmdb",apiType:"movie",eyebrow:"POPULAR FILMS",note:"TMDB catalog"},
   tv:{title:"TV Shows",type:"TV",source:"tmdb",apiType:"tv",eyebrow:"SERIES TO WATCH",note:"TMDB catalog"},
-  anime:{title:"Anime",type:"Anime",source:"anilist",apiType:"anime",eyebrow:"ANIMATION & ADVENTURE",note:"AniList catalog"}
+  anime:{title:"Anime",type:"Anime",source:"anilist",apiType:"anime",eyebrow:"ANIMATION & ADVENTURE",note:"AniList catalog"},
+  list:{title:"My List",type:null,source:"list",apiType:null,eyebrow:"YOUR LIST",note:"Saved by you"}
 };
 const pageUrl=new URL(location.href);
 const viewKey=views[pageUrl.searchParams.get("view")]?pageUrl.searchParams.get("view"):"movies";
@@ -429,6 +430,15 @@ function makeCard(item,showBadge=false){
     const nowIn=bookmarkBtn.classList.toggle("active");
     bookmarkBtn.textContent=nowIn?"✓":"+";
     bookmarkBtn.setAttribute("aria-label",nowIn?"Remove from My List":"Add to My List");
+    if(viewKey==="list"&&!nowIn){
+      card.remove();
+      if(!grid.children.length){
+        const empty=document.createElement("p"); empty.className="empty-state";
+        empty.textContent="Your list is empty — tap + on any title to save it here.";
+        grid.append(empty);
+        status.textContent="";
+      }
+    }
   });
   const ometa=document.createElement("div"); ometa.className="poster-overlay-meta"; ometa.textContent=item.year+" · "+item.genre;
   overlay.append(playBtn,bookmarkBtn,ometa);
@@ -582,7 +592,27 @@ async function loadUnifiedSearch(query){
   }
 }
 
+function loadWatchlistView(query=search.value.trim()){
+  requestVersion++;
+  pagination.replaceChildren();
+  renderHomeRows(false);
+  const items=Object.values(watchlist)
+    .sort((a,b)=>(b.addedAt||0)-(a.addedAt||0))
+    .filter(item=>!query||item.title.toLowerCase().includes(query.toLowerCase()));
+  grid.replaceChildren();
+  items.forEach(item=>grid.append(makeCard(item,true)));
+  renderHero(items[0]||null);
+  status.textContent=items.length?items.length.toLocaleString()+(items.length===1?" title saved":" titles saved"):"";
+  if(!items.length){
+    const empty=document.createElement("p"); empty.className="empty-state";
+    empty.textContent=query?"No matching titles in your list.":"Your list is empty — tap + on any title to save it here.";
+    grid.append(empty);
+  }
+  updateAddress(1,query,"","");
+}
+
 function runCatalog(page,query=search.value.trim()){
+  if(viewKey==="list") return loadWatchlistView(query);
   if(query) loadUnifiedSearch(query);
   else loadCatalog(page,query,{genre:genreFilter.value,year:yearFilter.value});
 }
@@ -633,7 +663,13 @@ function buildRow(titleText,items,id){
   if(id) section.id=id;
   const heading=document.createElement("h3"); heading.className="content-row-title"; heading.textContent=titleText;
   const strip=document.createElement("div"); strip.className="content-row-strip";
-  items.forEach(item=>strip.append(makeCard(item,true)));
+  items.forEach(item=>{
+    const card=makeCard(item,true);
+    if(item.resumeSelection) card.addEventListener("click",event=>{
+      if(event.target.closest(".poster-bookmark-btn")) return;
+    },{capture:true});
+    strip.append(card);
+  });
   section.append(heading,strip);
   return section;
 }
@@ -657,7 +693,7 @@ async function renderHomeRows(active){
   try{
     const continueItems=await buildContinueWatchingItems();
     if(version!==rowsVersion) return;
-    const row=buildRow("Continue Watching",continueItems);
+    const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})));
     if(row) sections.push(row);
   }catch{}
 
@@ -966,7 +1002,7 @@ function openPlayer(item,selection={}){
   episodeBrowser.hidden=item.type==="Movie";
   episodeList.replaceChildren();
   episodeSearch.value="";
-  const resumeSelection={...(item.resumeSelection||{}),...selection};
+  const resumeSelection={...(item.resumeSelection||item._resume||{}),...selection};
   if(item.type==="TV"){
     const last=progress["tv:"+item.tmdbId+":last"]||{};
     playingSeason=resumeSelection.seasonNumber||(Number.isInteger(last.seasonNumber)&&last.seasonNumber>0?last.seasonNumber:1);
@@ -1060,10 +1096,11 @@ document.querySelectorAll("nav[data-catalog-nav] a").forEach(anchor=>{
 document.querySelector("#catalogTitle").textContent=view.title;
 document.querySelector("#catalogEyebrow").textContent=view.eyebrow;
 document.querySelector("#catalogNote").textContent=view.note;
-search.placeholder="Search "+view.title.toLowerCase()+"...";
+search.placeholder=viewKey==="list"?"Search your list...":"Search "+view.title.toLowerCase()+"...";
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
-populateFilterOptions();
+document.querySelector(".catalog-filters").hidden=viewKey==="list";
+if(viewKey!=="list") populateFilterOptions();
 search.addEventListener("input",()=>{
   clearTimeout(searchTimer);
   searchTimer=setTimeout(()=>{
@@ -1100,5 +1137,6 @@ modal.addEventListener("click",event=>{if(event.target===modal)closePlayer();});
 document.addEventListener("keydown",event=>{if(event.key==="Escape")closePlayer();});
 window.addEventListener("popstate",()=>location.reload());
 document.querySelector("#year").textContent=new Date().getFullYear();
-if(searchQuery) loadUnifiedSearch(searchQuery);
+if(viewKey==="list") loadWatchlistView(searchQuery);
+else if(searchQuery) loadUnifiedSearch(searchQuery);
 else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear});
