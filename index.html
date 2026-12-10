@@ -37,10 +37,15 @@
   </section>
 
   <main>
+    <div class="home-rows" id="homeRows" hidden></div>
     <section class="catalog-section" id="catalogPage">
       <div class="section-heading">
         <div><p class="eyebrow" id="catalogEyebrow">PICK YOUR NEXT WATCH</p><h2 class="catalog-title" id="catalogTitle">Movies</h2></div>
         <span class="section-note" id="catalogNote">Popular titles</span>
+      </div>
+      <div class="catalog-filters">
+        <label class="filter-field">Genre<select id="genreFilter"></select></label>
+        <label class="filter-field">Year<select id="yearFilter"></select></label>
       </div>
       <div class="poster-grid" id="posterGrid" aria-live="polite"></div>
       <div class="catalog-footer">
@@ -84,6 +89,10 @@
           <button class="load-more" id="loadMoreEpisodes" type="button" hidden>Load more episodes</button>
         </div>
         <p class="dub-status">Dub availability isn’t listed by TMDB or AniList. Check the player’s Audio &amp; Subtitles menu.</p>
+      </section>
+      <section class="more-like-this" id="moreLikeThis" hidden>
+        <p class="eyebrow">MORE LIKE THIS</p>
+        <div class="content-row-strip" id="moreLikeThisStrip"></div>
       </section>
     </div>
   </div>

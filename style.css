@@ -177,3 +177,40 @@ footer p{font-size:11px;color:#777b88}
   .player-footer{flex-direction:column;align-items:flex-start}
   .hero-actions{flex-wrap:wrap}
 }
+
+/* ---- Rows, filters, watchlist, skeletons, more-like-this (added) ---- */
+.home-rows{padding:0 4%;margin-top:-6%;position:relative;z-index:1}
+.home-rows[hidden]{display:none}
+.home-rows:not([hidden])+.catalog-section{margin-top:12px}
+.content-row{margin-bottom:30px}
+.content-row-title{font-size:17px;font-weight:700;color:#fff;margin:0 0 12px;letter-spacing:.01em}
+.content-row-strip{display:flex;gap:14px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
+.content-row-strip::-webkit-scrollbar{height:6px}
+.content-row-strip::-webkit-scrollbar-thumb{background:#ffffff26;border-radius:3px}
+.content-row-strip::-webkit-scrollbar-track{background:transparent}
+.content-row-strip .poster-card{flex:0 0 160px}
+
+.poster-bookmark-btn{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;background:#000000a0;color:#fff;border:1px solid #ffffff40;font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s ease,border-color .2s ease,transform .15s ease}
+.poster-bookmark-btn:hover{background:#000;border-color:#fff;transform:scale(1.08)}
+.poster-bookmark-btn.active{background:var(--red);border-color:var(--red)}
+
+.poster-type-badge{position:absolute;top:10px;left:10px;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:#000000b0;color:#fff;padding:3px 7px;border-radius:4px}
+
+.poster-card.skeleton{cursor:default;pointer-events:none}
+.poster-card.skeleton .poster-wrap{aspect-ratio:2/3;background:linear-gradient(100deg,#171923 30%,#262a38 50%,#171923 70%);background-size:200% 100%;animation:weflix-shimmer 1.4s ease-in-out infinite}
+@keyframes weflix-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+.catalog-filters{display:flex;gap:12px;margin:-4px 0 18px;flex-wrap:wrap}
+.filter-field{display:flex;flex-direction:column;gap:4px;font-size:10.5px;color:#9296a2;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.filter-field select{background:#14151c;color:#fff;border:1px solid #ffffff1e;border-radius:6px;padding:7px 10px;font-size:13px;font-weight:600;min-width:140px;cursor:pointer}
+.filter-field select:focus-visible{outline:2px solid var(--red);outline-offset:1px}
+
+.more-like-this{margin-top:20px;padding-top:18px;border-top:1px solid #ffffff14}
+.more-like-this .content-row-strip .poster-card{flex:0 0 130px}
+
+@media(max-width:850px){
+  .content-row-strip .poster-card{flex:0 0 118px}
+  .more-like-this .content-row-strip .poster-card{flex:0 0 100px}
+  .catalog-filters{gap:8px}
+  .filter-field select{min-width:0;padding:6px 8px;font-size:12px}
+}
