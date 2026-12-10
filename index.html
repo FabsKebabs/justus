@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
+  <title>WeFlix | Watch something great</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <a class="brand" href="#" aria-label="WeFlix home">We<span>Flix</span></a>
+    <nav data-catalog-nav aria-label="Main navigation">
+      <a data-view="movies" href="?view=movies&page=1">Movies</a>
+      <a data-view="tv" href="?view=tv&page=1">TV Shows</a>
+      <a data-view="anime" href="?view=anime&page=1">Anime</a>
+    </nav>
+    <label class="search-wrap">
+      <span class="sr-only">Search this catalog</span>
+      <input id="search" type="search" placeholder="Search movies..." autocomplete="off">
+      <span class="search-icon">⌕</span>
+    </label>
+  </header>
+
+  <section class="hero" id="heroSection">
+    <div class="hero-backdrop" id="heroBackdrop"></div>
+    <div class="hero-shade"></div>
+    <div class="hero-content">
+      <p class="eyebrow" id="heroEyebrow">FEATURED</p>
+      <h1 id="heroTitle">Loading…</h1>
+      <p class="hero-copy" id="heroMeta"></p>
+      <div class="hero-actions">
+        <button class="button button-primary" id="heroPlay" type="button">▶ Play</button>
+        <button class="button button-quiet" id="heroInfo" type="button">ⓘ More Info</button>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <section class="catalog-section" id="catalogPage">
+      <div class="section-heading">
+        <div><p class="eyebrow" id="catalogEyebrow">PICK YOUR NEXT WATCH</p><h2 class="catalog-title" id="catalogTitle">Movies</h2></div>
+        <span class="section-note" id="catalogNote">Popular titles</span>
+      </div>
+      <div class="poster-grid" id="posterGrid" aria-live="polite"></div>
+      <div class="catalog-footer">
+        <p class="catalog-status" id="catalogStatus" aria-live="polite"></p>
+        <nav class="pagination" id="pagination" aria-label="Catalog pages"></nav>
+      </div>
+    </section>
+  </main>
+
+  <div class="player-modal" id="playerModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
+    <div class="player-panel">
+      <div class="player-heading">
+        <div><p class="eyebrow" id="playerKind">NOW PLAYING</p><h2 id="playerTitle">WeFlix player</h2></div>
+        <button class="close-button" id="closePlayer" aria-label="Close player">×</button>
+      </div>
+      <div class="player-frame-wrap" id="playerFrameWrap">
+        <iframe id="videoPlayer" title="WeFlix video player"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <div class="player-loading" id="playerLoading">
+          <span class="spinner"></span>
+        </div>
+        <div class="player-unavailable" id="playerUnavailable" hidden>
+          <p>This title isn’t available right now.</p>
+          <button class="button button-primary" id="retryPlayer" type="button">↻ Try again</button>
+        </div>
+      </div>
+      <button class="trouble-link" id="troubleButton" type="button">Trouble loading? Tap here</button>
+      <section class="episode-browser" id="episodeBrowser" aria-label="Episodes" hidden>
+        <div class="episode-browser-heading">
+          <div><p class="eyebrow">CONTINUE WATCHING</p><h2>Episodes</h2></div>
+          <div class="episode-browser-tools">
+            <label class="episode-season-field" id="playerSeasonField">Season<select id="playerSeasonSelect"></select></label>
+            <label class="episode-search"><span class="sr-only">Search episodes</span><input id="episodeSearch" type="search" placeholder="Search episode..."></label>
+          </div>
+        </div>
+        <div class="episode-list" id="episodeList" aria-live="polite"></div>
+        <div class="episode-list-footer">
+          <p class="player-help" id="episodeStatus" aria-live="polite"></p>
+          <button class="load-more" id="loadMoreEpisodes" type="button" hidden>Load more episodes</button>
+        </div>
+        <p class="dub-status">Dub availability isn’t listed by TMDB or AniList. Check the player’s Audio &amp; Subtitles menu.</p>
+      </section>
+    </div>
+  </div>
+
+  <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
+  <script src="script.js"></script>
+</body>
+</html>
