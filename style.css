@@ -184,13 +184,14 @@ footer p{font-size:11px;color:#777b88}
   nav{order:3;width:100%;justify-content:space-between;padding-bottom:4px;gap:14px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
   nav::-webkit-scrollbar{display:none}
   nav a{white-space:nowrap}
-  .search-wrap input{width:175px}
+  .surprise-btn{margin-left:auto}
+  .search-wrap{order:2;width:100%;margin-left:0}
+  .search-wrap input{width:100%}
   .hero{min-height:62vh;padding:0 5% 16%}
   .poster-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:520px){
   .brand{font-size:24px}
-  .search-wrap input{width:135px}
   .hero{min-height:52vh}
   .poster-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
   .catalog-section{padding-left:4%;padding-right:4%;margin-top:-10%}
