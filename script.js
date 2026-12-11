@@ -508,7 +508,20 @@ function toItem(result,typeOverride){
   };
 }
 
-function makeCard(item,showBadge=false){
+function clearContinueWatchingProgress(item){
+  const prefix=item.type==="Movie"?"movie:"+item.tmdbId:item.type==="TV"?"tv:"+item.tmdbId:"anime:"+item.anilistId;
+  let changed=false;
+  Object.keys(progress).forEach(key=>{
+    if(key===prefix+":play"||key===prefix+":last"||key.startsWith(prefix+":s")||key.startsWith(prefix+":ep")){
+      delete progress[key];
+      changed=true;
+    }
+  });
+  if(changed){ try{ localStorage.setItem(PROGRESS_KEY,JSON.stringify(progress)); }catch{} }
+  return changed;
+}
+
+function makeCard(item,showBadge=false,removable=false){
   const card=document.createElement("article"); card.className="poster-card";
   const wrap=document.createElement("div"); wrap.className="poster-wrap";
   const img=document.createElement("img"); img.className="poster-image";
@@ -543,6 +556,22 @@ function makeCard(item,showBadge=false){
   const ometa=document.createElement("div"); ometa.className="poster-overlay-meta"; ometa.textContent=item.year+" · "+item.genre;
   overlay.append(playBtn,bookmarkBtn,ometa);
   wrap.append(img,overlay);
+
+  if(removable){
+    const removeBtn=document.createElement("button"); removeBtn.type="button"; removeBtn.className="poster-remove-btn";
+    removeBtn.innerHTML="&#10005;";
+    removeBtn.setAttribute("aria-label","Remove "+item.title+" from Continue Watching");
+    removeBtn.addEventListener("click",event=>{
+      event.stopPropagation();
+      clearContinueWatchingProgress(item);
+      const strip=card.closest(".content-row-strip");
+      card.remove();
+      const section=strip&&strip.closest(".content-row");
+      if(strip&&!strip.children.length&&section) section.remove();
+      status.textContent="Removed from Continue Watching.";
+    });
+    wrap.append(removeBtn);
+  }
 
   let previewFrame=null;
   let previewTimer=null;
@@ -841,14 +870,14 @@ function wrapRowScroller(strip){
   return wrapper;
 }
 
-function buildRow(titleText,items,id){
+function buildRow(titleText,items,id,removable=false){
   if(!items.length) return null;
   const section=document.createElement("section"); section.className="content-row";
   if(id) section.id=id;
   const heading=document.createElement("h3"); heading.className="content-row-title"; heading.textContent=titleText;
   const strip=document.createElement("div"); strip.className="content-row-strip";
   items.forEach(item=>{
-    const card=makeCard(item,true);
+    const card=makeCard(item,true,removable);
     if(item.resumeSelection) card.addEventListener("click",event=>{
       if(event.target.closest(".poster-bookmark-btn")) return;
     },{capture:true});
@@ -878,7 +907,7 @@ async function renderHomeRows(active){
   try{
     const continueItems=await buildContinueWatchingItems();
     if(version!==rowsVersion) return;
-    const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})));
+    const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})),null,true);
     if(row) sections.push(row);
   }catch{}
 

@@ -241,6 +241,11 @@ footer p{font-size:11px;color:#777b88}
 
 .poster-type-badge{position:absolute;top:10px;left:10px;font-size:9px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:#000000b0;color:#fff;padding:3px 7px;border-radius:4px}
 
+.poster-remove-btn{position:absolute;bottom:10px;right:10px;width:26px;height:26px;border-radius:50%;background:#000000a0;color:#fff;border:1px solid #ffffff40;font-size:11px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .2s ease,background .2s ease,border-color .2s ease,transform .15s ease;z-index:3}
+.poster-card:hover .poster-remove-btn{opacity:1}
+.poster-remove-btn:hover{background:var(--red);border-color:var(--red);transform:scale(1.08)}
+@media(hover:none){.poster-remove-btn{opacity:1}}
+
 .poster-card.skeleton{cursor:default;pointer-events:none}
 .poster-card.skeleton .poster-wrap{aspect-ratio:2/3;background:linear-gradient(100deg,#171923 30%,#262a38 50%,#171923 70%);background-size:200% 100%;animation:weflix-shimmer 1.4s ease-in-out infinite}
 @keyframes weflix-shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
