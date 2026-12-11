@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261211020617">
+  <link rel="stylesheet" href="style.css?v=20261211120330">
 </head>
 <body>
   <header class="topbar" id="topbar">
@@ -57,6 +57,40 @@
     </section>
   </main>
 
+  <div class="info-modal" id="infoModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <div class="info-panel">
+      <button class="close-button info-close" id="closeInfo" type="button" aria-label="Close">×</button>
+      <div class="info-media">
+        <div class="info-media-backdrop" id="infoBackdrop"></div>
+        <iframe id="infoTrailer" class="info-trailer" hidden title="Trailer preview" allow="autoplay; encrypted-media" frameborder="0" src="about:blank"></iframe>
+        <div class="info-media-shade"></div>
+        <button class="info-mute-btn" id="infoMuteBtn" type="button" hidden data-muted="true" aria-label="Unmute trailer">🔇</button>
+        <div class="info-media-content">
+          <h2 id="infoTitle">Title</h2>
+          <div class="info-actions">
+            <button class="button button-primary" id="infoPlay" type="button">▶ Play</button>
+            <button class="icon-btn" id="infoListBtn" type="button" aria-label="Add to My List">+</button>
+            <button class="icon-btn" id="infoLikeBtn" type="button" aria-label="Like this title">👍</button>
+          </div>
+        </div>
+      </div>
+      <div class="info-body">
+        <div class="info-main">
+          <div class="info-meta-row" id="infoMetaRow"></div>
+          <p class="info-overview" id="infoOverview"></p>
+        </div>
+        <div class="info-side">
+          <p class="info-detail"><span>Cast:</span> <span id="infoCast">—</span></p>
+          <p class="info-detail"><span>Genres:</span> <span id="infoGenres">—</span></p>
+        </div>
+      </div>
+      <section class="more-like-this" id="infoMoreLikeThis" hidden>
+        <p class="eyebrow">MORE LIKE THIS</p>
+        <div class="content-row-strip" id="infoMoreLikeThisStrip"></div>
+      </section>
+    </div>
+  </div>
+
   <div class="player-modal" id="playerModal" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="playerTitle">
     <div class="player-panel">
       <div class="player-heading">
@@ -100,6 +134,6 @@
   </div>
 
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
-  <script src="script.js?v=20261211020617"></script>
+  <script src="script.js?v=20261211120330"></script>
 </body>
 </html>

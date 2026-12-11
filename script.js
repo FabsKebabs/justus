@@ -161,11 +161,18 @@ async function fetchAnimeMedia(mediaId){
       id
       format
       episodes
+      duration
+      averageScore
+      description(asHtml: false)
       genres
       title { english romaji }
       coverImage { large }
       bannerImage
       startDate { year }
+      trailer { id site thumbnail }
+      characters(perPage: 6, sort: [ROLE]) {
+        edges { node { name { full } } }
+      }
       relations {
         edges {
           relationType
@@ -255,6 +262,47 @@ async function fetchItemDetails(type,id){
     backdrop:media.bannerImage||(media.coverImage&&media.coverImage.large)
   };
 }
+
+async function fetchInfoDetails(item){
+  if(item.type==="Movie"){
+    const data=await tmdbFetch("movie/"+item.tmdbId,{append_to_response:"credits,videos"});
+    const videos=(data.videos&&data.videos.results)||[];
+    const trailer=videos.find(v=>v.site==="YouTube"&&v.type==="Trailer")||videos.find(v=>v.site==="YouTube"&&v.type==="Teaser");
+    return {
+      overview:data.overview||"",
+      genres:(data.genres||[]).map(g=>g.name),
+      cast:((data.credits&&data.credits.cast)||[]).slice(0,6).map(c=>c.name),
+      runtime:data.runtime?data.runtime+" min":"",
+      rating:data.vote_average?data.vote_average.toFixed(1):"",
+      trailerKey:trailer?trailer.key:null
+    };
+  }
+  if(item.type==="TV"){
+    const data=await tmdbFetch("tv/"+item.tmdbId,{append_to_response:"credits,videos"});
+    const videos=(data.videos&&data.videos.results)||[];
+    const trailer=videos.find(v=>v.site==="YouTube"&&v.type==="Trailer")||videos.find(v=>v.site==="YouTube"&&v.type==="Teaser");
+    const runMin=(data.episode_run_time&&data.episode_run_time[0])||null;
+    return {
+      overview:data.overview||"",
+      genres:(data.genres||[]).map(g=>g.name),
+      cast:((data.credits&&data.credits.cast)||[]).slice(0,6).map(c=>c.name),
+      runtime:data.number_of_seasons?data.number_of_seasons+(data.number_of_seasons===1?" season":" seasons"):(runMin?runMin+" min":""),
+      rating:data.vote_average?data.vote_average.toFixed(1):"",
+      trailerKey:trailer?trailer.key:null
+    };
+  }
+  const media=await fetchAnimeMedia(item.anilistId);
+  const trailer=media.trailer&&String(media.trailer.site||"").toLowerCase()==="youtube"?media.trailer.id:null;
+  const cast=((media.characters&&media.characters.edges)||[]).map(edge=>edge.node&&edge.node.name&&edge.node.name.full).filter(Boolean).slice(0,6);
+  return {
+    overview:(media.description||"").replace(/<[^>]+>/g,""),
+    genres:media.genres||[],
+    cast,
+    runtime:media.episodes?media.episodes+(media.episodes===1?" episode":" episodes"):"",
+    rating:media.averageScore?(media.averageScore/10).toFixed(1):"",
+    trailerKey:trailer
+  };
+}
 // ---- end direct API access ----
 
 const GENRES={
@@ -303,13 +351,32 @@ const surpriseBtn=document.querySelector("#surpriseBtn");
 const heroInfo=document.querySelector("#heroInfo");
 const moreLikeThis=document.querySelector("#moreLikeThis");
 const moreLikeThisStrip=document.querySelector("#moreLikeThisStrip");
+const infoModal=document.querySelector("#infoModal");
+const infoBackdrop=document.querySelector("#infoBackdrop");
+const infoTrailer=document.querySelector("#infoTrailer");
+const infoMuteBtn=document.querySelector("#infoMuteBtn");
+const infoTitle=document.querySelector("#infoTitle");
+const infoPlay=document.querySelector("#infoPlay");
+const infoListBtn=document.querySelector("#infoListBtn");
+const infoLikeBtn=document.querySelector("#infoLikeBtn");
+const infoMetaRow=document.querySelector("#infoMetaRow");
+const infoOverview=document.querySelector("#infoOverview");
+const infoCast=document.querySelector("#infoCast");
+const infoGenres=document.querySelector("#infoGenres");
+const infoMoreLikeThis=document.querySelector("#infoMoreLikeThis");
+const infoMoreLikeThisStrip=document.querySelector("#infoMoreLikeThisStrip");
+const closeInfoBtn=document.querySelector("#closeInfo");
 let heroItem=null;
+let infoItem=null;
+let infoRequestVersion=0;
 const PLAYER_ORIGIN="https://player.anthra.to";
 const PROGRESS_KEY="weflix.anthra.progress.v1";
 const WATCHLIST_KEY="weflix.watchlist.v1";
+const LIKES_KEY="weflix.likes.v1";
 let currentEpisode=null;
 let progress={};
 let watchlist={};
+let likes={};
 let searchTimer;
 let requestVersion=0;
 let episodeRequestVersion=0;
@@ -324,6 +391,7 @@ let visibleAnimeEpisodes=50;
 
 try { progress=JSON.parse(localStorage.getItem(PROGRESS_KEY)||"{}")||{}; } catch { progress={}; }
 try { watchlist=JSON.parse(localStorage.getItem(WATCHLIST_KEY)||"{}")||{}; } catch { watchlist={}; }
+try { likes=JSON.parse(localStorage.getItem(LIKES_KEY)||"{}")||{}; } catch { likes={}; }
 
 const unavailableOverlay=document.querySelector("#playerUnavailable");
 const retryPlayerBtn=document.querySelector("#retryPlayer");
@@ -393,6 +461,14 @@ function toggleWatchlist(item){
   try { localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); } catch {}
 }
 
+function isLiked(item){ return Boolean(likes[watchlistKey(item)]); }
+function toggleLike(item){
+  const key=watchlistKey(item);
+  if(likes[key]) delete likes[key];
+  else likes[key]={...item,likedAt:Date.now()};
+  try { localStorage.setItem(LIKES_KEY,JSON.stringify(likes)); } catch {}
+}
+
 function toItem(result,typeOverride){
   const type=typeOverride||view.type;
   const source=type==="Anime"?"anilist":"tmdb";
@@ -449,7 +525,7 @@ function makeCard(item,showBadge=false){
     wrap.append(badge);
   }
   const title=document.createElement("div"); title.className="poster-title"; title.textContent=item.title;
-  card.addEventListener("click",()=>openPlayer(item));
+  card.addEventListener("click",()=>openInfo(item));
   card.append(wrap,title);
   return card;
 }
@@ -469,7 +545,7 @@ function renderHero(item){
   heroBackdrop.style.backgroundImage=bg?"url('"+bg+"')":"none";
 }
 heroPlay.addEventListener("click",()=>{if(heroItem) openPlayer(heroItem)});
-heroInfo.addEventListener("click",()=>{if(heroItem) openPlayer(heroItem)});
+heroInfo.addEventListener("click",()=>{if(heroItem) openInfo(heroItem)});
 window.addEventListener("scroll",()=>{topbar.classList.toggle("scrolled",window.scrollY>10)},{passive:true});
 
 function pageHref(page,query=search.value.trim(),genre=genreFilter.value,year=yearFilter.value){
@@ -998,28 +1074,128 @@ function attemptAutoplayNext(){
   }
 }
 
+async function fetchRelatedItems(item){
+  let raw=[];
+  if(item.type==="Movie"){
+    raw=mapTmdbResults((await tmdbFetch("movie/"+item.tmdbId+"/recommendations")).results);
+  }else if(item.type==="TV"){
+    raw=mapTmdbResults((await tmdbFetch("tv/"+item.tmdbId+"/recommendations")).results);
+  }else if(item.type==="Anime"){
+    const media=await fetchAnimeMedia(item.anilistId);
+    const edges=(media.relations&&media.relations.edges)||[];
+    const nodes=edges.map(edge=>edge.node).filter(node=>node&&node.type==="ANIME"&&Number.isInteger(node.id));
+    raw=mapAnilistResults(nodes);
+  }
+  return raw.slice(0,12).map(result=>toItem(result,item.type));
+}
+
 async function loadMoreLikeThis(item){
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
   try{
-    let raw=[];
-    if(item.type==="Movie"){
-      raw=mapTmdbResults((await tmdbFetch("movie/"+item.tmdbId+"/recommendations")).results);
-    }else if(item.type==="TV"){
-      raw=mapTmdbResults((await tmdbFetch("tv/"+item.tmdbId+"/recommendations")).results);
-    }else if(item.type==="Anime"){
-      const media=await fetchAnimeMedia(item.anilistId);
-      const edges=(media.relations&&media.relations.edges)||[];
-      const nodes=edges.map(edge=>edge.node).filter(node=>node&&node.type==="ANIME"&&Number.isInteger(node.id));
-      raw=mapAnilistResults(nodes);
-    }
-    const related=raw.slice(0,12).map(result=>toItem(result,item.type));
+    const related=await fetchRelatedItems(item);
     if(related.length){
       related.forEach(relatedItem=>moreLikeThisStrip.append(makeCard(relatedItem)));
       moreLikeThis.hidden=false;
     }
   }catch{}
 }
+
+async function loadInfoMoreLikeThis(item,version){
+  try{
+    const related=await fetchRelatedItems(item);
+    if(version!==infoRequestVersion) return;
+    infoMoreLikeThisStrip.replaceChildren();
+    if(related.length){
+      related.forEach(relatedItem=>infoMoreLikeThisStrip.append(makeCard(relatedItem)));
+      infoMoreLikeThis.hidden=false;
+    }
+  }catch{}
+}
+
+function syncInfoButtons(item){
+  const inList=isInWatchlist(item);
+  infoListBtn.classList.toggle("active",inList);
+  infoListBtn.textContent=inList?"✓":"+";
+  infoListBtn.setAttribute("aria-label",inList?"Remove from My List":"Add to My List");
+  const liked=isLiked(item);
+  infoLikeBtn.classList.toggle("active",liked);
+  infoLikeBtn.setAttribute("aria-label",liked?"Remove like":"Like this title");
+}
+
+async function openInfo(item){
+  const version=++infoRequestVersion;
+  infoItem=item;
+  infoTitle.textContent=item.title;
+  infoBackdrop.style.backgroundImage=item.backdrop||item.image?"url('"+(item.backdrop||item.image)+"')":"none";
+  infoTrailer.src="about:blank"; infoTrailer.hidden=true;
+  infoMuteBtn.hidden=true; infoMuteBtn.dataset.muted="true"; infoMuteBtn.textContent="🔇";
+  infoMetaRow.replaceChildren();
+  const yearBadge=document.createElement("span"); yearBadge.className="badge"; yearBadge.textContent=item.year||"Year unknown";
+  infoMetaRow.append(yearBadge);
+  infoOverview.textContent="Loading details…";
+  infoCast.textContent="—";
+  infoGenres.textContent=item.genre||"—";
+  infoMoreLikeThis.hidden=true;
+  infoMoreLikeThisStrip.replaceChildren();
+  syncInfoButtons(item);
+  infoModal.classList.add("open"); infoModal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
+  closeInfoBtn.focus();
+  loadInfoMoreLikeThis(item,version);
+  try{
+    const details=await fetchInfoDetails(item);
+    if(version!==infoRequestVersion) return;
+    infoOverview.textContent=details.overview||"No description available.";
+    infoGenres.textContent=details.genres.length?details.genres.join(", "):(item.genre||"—");
+    infoCast.textContent=details.cast.length?details.cast.join(", "):"—";
+    if(details.runtime){
+      const runtimeBadge=document.createElement("span"); runtimeBadge.className="badge"; runtimeBadge.textContent=details.runtime;
+      infoMetaRow.append(runtimeBadge);
+    }
+    if(details.rating){
+      const ratingBadge=document.createElement("span"); ratingBadge.className="badge"; ratingBadge.textContent="★ "+details.rating;
+      infoMetaRow.append(ratingBadge);
+    }
+    if(details.trailerKey){
+      infoTrailer.src="https://www.youtube.com/embed/"+details.trailerKey+"?autoplay=1&mute=1&controls=0&loop=1&playlist="+details.trailerKey+"&modestbranding=1&rel=0&playsinline=1";
+      infoTrailer.hidden=false;
+      infoMuteBtn.hidden=false;
+    }
+  }catch{
+    if(version!==infoRequestVersion) return;
+    infoOverview.textContent="Couldn't load details for this title.";
+  }
+}
+
+function closeInfo(){
+  infoRequestVersion++;
+  infoModal.classList.remove("open"); infoModal.setAttribute("aria-hidden","true");
+  infoTrailer.src="about:blank"; infoTrailer.hidden=true;
+  document.body.style.overflow="";
+  infoItem=null;
+}
+
+infoPlay.addEventListener("click",()=>{ if(infoItem){ const item=infoItem; closeInfo(); openPlayer(item); } });
+infoListBtn.addEventListener("click",()=>{
+  if(!infoItem) return;
+  toggleWatchlist(infoItem);
+  syncInfoButtons(infoItem);
+});
+infoLikeBtn.addEventListener("click",()=>{
+  if(!infoItem) return;
+  toggleLike(infoItem);
+  syncInfoButtons(infoItem);
+});
+infoMuteBtn.addEventListener("click",()=>{
+  const muted=infoMuteBtn.dataset.muted!=="false";
+  const nowMuted=!muted;
+  infoMuteBtn.dataset.muted=String(nowMuted);
+  infoMuteBtn.textContent=nowMuted?"🔇":"🔊";
+  infoTrailer.src=infoTrailer.src.replace(/([?&])mute=\d/,"$1mute="+(nowMuted?1:0));
+});
+closeInfoBtn.addEventListener("click",closeInfo);
+infoModal.addEventListener("click",event=>{ if(event.target===infoModal) closeInfo(); });
+document.addEventListener("keydown",event=>{ if(event.key==="Escape"&&infoModal.classList.contains("open")) closeInfo(); });
 
 function openPlayer(item,selection={}){
   activeItem=item;
