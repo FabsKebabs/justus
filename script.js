@@ -299,6 +299,7 @@ const heroEyebrow=document.querySelector("#heroEyebrow");
 const heroTitle=document.querySelector("#heroTitle");
 const heroMeta=document.querySelector("#heroMeta");
 const heroPlay=document.querySelector("#heroPlay");
+const surpriseBtn=document.querySelector("#surpriseBtn");
 const heroInfo=document.querySelector("#heroInfo");
 const moreLikeThis=document.querySelector("#moreLikeThis");
 const moreLikeThisStrip=document.querySelector("#moreLikeThisStrip");
@@ -610,6 +611,33 @@ function loadWatchlistView(query=search.value.trim()){
   }
   updateAddress(1,query,"","");
 }
+
+async function surpriseMe(){
+  if(!surpriseBtn||surpriseBtn.disabled) return;
+  const original=surpriseBtn.textContent;
+  surpriseBtn.disabled=true;
+  surpriseBtn.textContent="🎲 Picking…";
+  try{
+    const pool=["Movie","TV","Anime"];
+    const type=pool[Math.floor(Math.random()*pool.length)];
+    const randomPage=1+Math.floor(Math.random()*20);
+    const fetchPage=page=>type==="Anime"
+      ?fetchAnimeCatalog(page,"",{})
+      :fetchTmdbCatalog(type==="Movie"?"movie":"tv",page,"",{});
+    let results=(await fetchPage(randomPage)).results;
+    if(!results.length) results=(await fetchPage(1)).results;
+    if(!results.length) throw new Error("Couldn't find anything to surprise you with. Try again.");
+    const pick=results[Math.floor(Math.random()*results.length)];
+    const item=toItem(pick,type);
+    openPlayer(item);
+  }catch(error){
+    status.textContent=error.message||"Couldn't find a surprise. Try again.";
+  }finally{
+    surpriseBtn.disabled=false;
+    surpriseBtn.textContent=original;
+  }
+}
+if(surpriseBtn) surpriseBtn.addEventListener("click",surpriseMe);
 
 function runCatalog(page,query=search.value.trim()){
   if(viewKey==="list") return loadWatchlistView(query);
