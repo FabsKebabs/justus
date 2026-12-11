@@ -55,6 +55,7 @@ h2{font-size:25px}
 .poster-play-btn{align-self:flex-start;width:32px;height:32px;border-radius:50%;background:#fff;color:#000;border:0;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .poster-play-btn:hover{background:var(--red);color:#fff}
 .poster-overlay-meta{font-size:10.5px;color:#e4e5ea;font-weight:600}
+.poster-preview-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;pointer-events:none}
 .poster-title{margin-top:8px;font-size:12.5px;font-weight:600;color:#c2c4cd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .catalog-status{font-size:11px;color:#9296a2;margin:0}
@@ -222,6 +223,15 @@ footer p{font-size:11px;color:#777b88}
 .content-row-strip{display:flex;gap:14px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;scroll-padding-left:4%}
 .content-row-strip::-webkit-scrollbar{display:none;height:0}
 .content-row-strip .poster-card{flex:0 0 160px;scroll-snap-align:start}
+
+.row-scroller{position:relative}
+.row-arrow{position:absolute;top:0;bottom:4px;width:52px;display:flex;align-items:center;justify-content:center;border:0;color:#fff;font-size:34px;line-height:1;cursor:pointer;z-index:5;opacity:0;transition:opacity .18s ease,background-color .18s ease;background:linear-gradient(90deg,#08090dd9,transparent)}
+.row-arrow-next{right:0;left:auto;background:linear-gradient(270deg,#08090dd9,transparent)}
+.row-arrow-prev{left:0}
+.row-scroller:hover .row-arrow{opacity:1}
+.row-arrow:hover{background-color:#08090df0}
+.row-arrow.is-hidden{display:none}
+@media(hover:none){.row-arrow{display:none}}
 
 .poster-bookmark-btn{position:absolute;top:10px;right:10px;width:28px;height:28px;border-radius:50%;background:#000000a0;color:#fff;border:1px solid #ffffff40;font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s ease,border-color .2s ease,transform .15s ease}
 .poster-bookmark-btn:hover{background:#000;border-color:#fff;transform:scale(1.08)}
