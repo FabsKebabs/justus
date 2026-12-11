@@ -284,6 +284,9 @@ footer p{font-size:11px;color:#777b88}
 .filter-checkbox-row{display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:13px;font-weight:600;color:#e4e5ea;text-transform:none;letter-spacing:normal;cursor:pointer;border-radius:4px}
 .filter-checkbox-row:hover{background:#ffffff0c}
 .filter-checkbox-row input{accent-color:var(--red);width:15px;height:15px;cursor:pointer;flex:0 0 auto}
+.filter-apply-btn{align-self:flex-end;background:#2a2c36;color:#fff;border:1px solid #ffffff1e;border-radius:6px;padding:7px 18px;font-size:13px;font-weight:700;cursor:pointer;text-transform:none;letter-spacing:normal;transition:background .15s ease,border-color .15s ease}
+.filter-apply-btn:hover{border-color:#ffffff40}
+.filter-apply-btn.is-pending{background:var(--red);border-color:var(--red)}
 
 .more-like-this{margin-top:20px;padding-top:18px;border-top:1px solid #ffffff14}
 .more-like-this .content-row-strip .poster-card{flex:0 0 130px}

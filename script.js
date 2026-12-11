@@ -415,6 +415,10 @@ const seasonFilterField=document.querySelector("#seasonFilterField");
 const seasonFilterCatalog=document.querySelector("#seasonFilterCatalog");
 function currentGenreParam(){ return selectedGenres.join("|"); }
 function currentSeasonParam(){ return (seasonFilterCatalog&&viewKey==="anime")?seasonFilterCatalog.value:""; }
+function markFiltersPending(){
+  const applyBtn=document.querySelector("#applyFiltersBtn");
+  if(applyBtn) applyBtn.classList.add("is-pending");
+}
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
@@ -1055,7 +1059,7 @@ if(genreFilterPanel) genreFilterPanel.addEventListener("change",event=>{
   if(event.target.checked){ if(!selectedGenres.includes(value)) selectedGenres.push(value); }
   else { selectedGenres=selectedGenres.filter(existing=>existing!==value); }
   updateGenreFilterLabel();
-  if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
+  markFiltersPending();
 });
 if(genreFilterBtn) genreFilterBtn.addEventListener("click",event=>{
   event.stopPropagation();
@@ -1560,8 +1564,14 @@ search.addEventListener("input",()=>{
     runCatalog(1,search.value.trim());
   },300);
 });
-yearFilter.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}); });
-if(seasonFilterCatalog) seasonFilterCatalog.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}); });
+yearFilter.addEventListener("change",markFiltersPending);
+if(seasonFilterCatalog) seasonFilterCatalog.addEventListener("change",markFiltersPending);
+const applyFiltersBtn=document.querySelector("#applyFiltersBtn");
+if(applyFiltersBtn) applyFiltersBtn.addEventListener("click",()=>{
+  if(genreFilterPanel){ genreFilterPanel.hidden=true; if(genreFilterBtn) genreFilterBtn.setAttribute("aria-expanded","false"); }
+  applyFiltersBtn.classList.remove("is-pending");
+  if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
+});
   seasonSelect.addEventListener("change",()=>{
       if(!activeItem) return;
       if(activeItem.type==="TV"){
