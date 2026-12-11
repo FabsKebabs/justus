@@ -830,6 +830,10 @@ function wrapRowScroller(strip){
     };
     strip.addEventListener("scroll",updateArrows,{passive:true});
     window.addEventListener("resize",updateArrows,{passive:true});
+    wrapper.addEventListener("mouseenter",updateArrows);
+    if(window.ResizeObserver){
+      new ResizeObserver(updateArrows).observe(strip);
+    }
     wrapper._updateArrows=updateArrows;
     wrapper.append(prevBtn,nextBtn);
   }
