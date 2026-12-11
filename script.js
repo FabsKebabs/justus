@@ -129,10 +129,11 @@ async function fetchTmdbCatalog(apiType,page,query,filters={}){
 
 async function fetchAnimeCatalog(page,query,filters={}){
   const safePage=Math.min(Math.max(page,1),500);
-  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genre: String, $seasonYear: Int) {
+  const genreList=filters.genre?filters.genre.split("|").filter(Boolean):null;
+  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genreIn: [String], $seasonYear: Int, $season: MediaSeason) {
     Page(page: $page, perPage: $perPage) {
       pageInfo { currentPage lastPage total }
-      media(type: ANIME, sort: POPULARITY_DESC, search: $search, genre: $genre, seasonYear: $seasonYear, isAdult: false) {
+      media(type: ANIME, sort: POPULARITY_DESC, search: $search, genre_in: $genreIn, seasonYear: $seasonYear, season: $season, isAdult: false) {
         id
         title { english romaji }
         coverImage { large }
@@ -146,8 +147,9 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const payload=await anilistFetch(graphqlQuery,{
     page:safePage,perPage:20,
     search:query?query.slice(0,120):null,
-    genre:filters.genre||null,
-    seasonYear:filters.year?Number(filters.year):null
+    genreIn:genreList&&genreList.length?genreList:null,
+    seasonYear:filters.year?Number(filters.year):null,
+    season:filters.season||null
   });
   const pageData=(payload.data&&payload.data.Page)||{};
   const pageInfo=pageData.pageInfo||{};
@@ -375,7 +377,7 @@ async function fetchInfoDetails(item){
 const GENRES={
   movies:[{id:28,label:"Action"},{id:35,label:"Comedy"},{id:27,label:"Horror"},{id:878,label:"Sci-Fi"},{id:18,label:"Drama"},{id:16,label:"Animation"}],
   tv:[{id:10759,label:"Action & Adventure"},{id:35,label:"Comedy"},{id:18,label:"Drama"},{id:10765,label:"Sci-Fi & Fantasy"},{id:80,label:"Crime"},{id:16,label:"Animation"}],
-  anime:[{id:"Action",label:"Action"},{id:"Comedy",label:"Comedy"},{id:"Romance",label:"Romance"},{id:"Fantasy",label:"Fantasy"},{id:"Drama",label:"Drama"},{id:"Horror",label:"Horror"}]
+  anime:[{id:"Action",label:"Action"},{id:"Comedy",label:"Comedy"},{id:"Romance",label:"Romance"},{id:"Fantasy",label:"Fantasy"},{id:"Drama",label:"Drama"},{id:"Horror",label:"Horror"},{id:"Adventure",label:"Adventure"},{id:"Ecchi",label:"Ecchi"},{id:"Mahou Shoujo",label:"Mahou Shoujo"},{id:"Mecha",label:"Mecha"},{id:"Music",label:"Music"},{id:"Mystery",label:"Mystery"},{id:"Psychological",label:"Psychological"},{id:"Sci-Fi",label:"Sci-Fi"},{id:"Slice of Life",label:"Slice of Life"},{id:"Sports",label:"Sports"},{id:"Supernatural",label:"Supernatural"},{id:"Thriller",label:"Thriller"}]
 };
 
 const views={
@@ -391,12 +393,21 @@ const requestedPage=Math.max(1,Number.parseInt(pageUrl.searchParams.get("page"),
 const searchQuery=(pageUrl.searchParams.get("q")||"").trim();
 const requestedGenre=pageUrl.searchParams.get("genre")||"";
 const requestedYear=pageUrl.searchParams.get("year")||"";
+const requestedSeason=pageUrl.searchParams.get("season")||"";
+let selectedGenres=requestedGenre?requestedGenre.split("|").filter(Boolean):[];
 const grid=document.querySelector("#posterGrid");
 const search=document.querySelector("#search");
 const status=document.querySelector("#catalogStatus");
 const pagination=document.querySelector("#pagination");
-const genreFilter=document.querySelector("#genreFilter");
 const yearFilter=document.querySelector("#yearFilter");
+const genreFilterField=document.querySelector("#genreFilterField");
+const genreFilterBtn=document.querySelector("#genreFilterBtn");
+const genreFilterLabel=document.querySelector("#genreFilterLabel");
+const genreFilterPanel=document.querySelector("#genreFilterPanel");
+const seasonFilterField=document.querySelector("#seasonFilterField");
+const seasonFilterCatalog=document.querySelector("#seasonFilterCatalog");
+function currentGenreParam(){ return selectedGenres.join("|"); }
+function currentSeasonParam(){ return (seasonFilterCatalog&&viewKey==="anime")?seasonFilterCatalog.value:""; }
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
@@ -673,11 +684,12 @@ heroPlay.addEventListener("click",()=>{if(heroItem) openPlayer(heroItem)});
 heroInfo.addEventListener("click",()=>{if(heroItem) openInfo(heroItem)});
 window.addEventListener("scroll",()=>{topbar.classList.toggle("scrolled",window.scrollY>10)},{passive:true});
 
-function pageHref(page,query=search.value.trim(),genre=genreFilter.value,year=yearFilter.value){
+function pageHref(page,query=search.value.trim(),genre=currentGenreParam(),year=yearFilter.value,season=currentSeasonParam()){
   const params=new URLSearchParams({view:viewKey,page:String(page)});
   if(query) params.set("q",query);
   if(genre) params.set("genre",genre);
   if(year) params.set("year",year);
+  if(season) params.set("season",season);
   return "?"+params.toString();
 }
 function addPageLink(label,page,className=""){
@@ -705,13 +717,14 @@ function renderPagination(){
   if(state.page<state.totalPages) addPageLink("Next",state.page+1,"page-step");
 }
 
-function updateAddress(page,query,genre=genreFilter.value,year=yearFilter.value){
+function updateAddress(page,query,genre=currentGenreParam(),year=yearFilter.value,season=currentSeasonParam()){
   const next=new URL(location.href);
   next.searchParams.set("view",viewKey);
   next.searchParams.set("page",String(page));
   if(query) next.searchParams.set("q",query); else next.searchParams.delete("q");
   if(genre) next.searchParams.set("genre",genre); else next.searchParams.delete("genre");
   if(year) next.searchParams.set("year",year); else next.searchParams.delete("year");
+  if(season) next.searchParams.set("season",season); else next.searchParams.delete("season");
   history.replaceState(null,"",next);
 }
 
@@ -725,7 +738,7 @@ function renderSkeletonCards(container,count=10){
   }
 }
 
-async function loadCatalog(page=1,query=searchQuery,filters={genre:genreFilter.value,year:yearFilter.value}){
+async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}){
   const version=++requestVersion;
   renderSkeletonCards(grid,10);
   pagination.replaceChildren();
@@ -748,8 +761,8 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:genreFilter.v
     status.textContent=state.totalResults.toLocaleString()+" titles · Page "+state.page+" of "+state.totalPages;
     if(!items.length){const empty=document.createElement("p");empty.className="empty-state";empty.textContent=query?"No matching titles.":"No titles found on this page.";grid.append(empty);}
     renderPagination();
-    updateAddress(state.page,query,filters.genre,filters.year);
-    renderHomeRows(state.page===1&&!query&&!filters.genre&&!filters.year);
+    updateAddress(state.page,query,filters.genre,filters.year,filters.season);
+    renderHomeRows(state.page===1&&!query&&!filters.genre&&!filters.year&&!filters.season);
   }catch(error){
     if(version!==requestVersion) return;
     status.textContent=error.message||"Could not load titles. Try again.";
@@ -786,7 +799,7 @@ async function loadUnifiedSearch(query){
     status.textContent=items.length?items.length.toLocaleString()+" results across Movies, TV & Anime":"No matching titles.";
     if(!items.length){const empty=document.createElement("p");empty.className="empty-state";empty.textContent="No matching titles.";grid.append(empty);}
     pagination.replaceChildren();
-    updateAddress(1,query,"","");
+    updateAddress(1,query,"","","");
   }catch(error){
     if(version!==requestVersion) return;
     status.textContent=error.message||"Could not search. Try again.";
@@ -810,7 +823,7 @@ function loadWatchlistView(query=search.value.trim()){
     empty.textContent=query?"No matching titles in your list.":"Your list is empty — tap + on any title to save it here.";
     grid.append(empty);
   }
-  updateAddress(1,query,"","");
+  updateAddress(1,query,"","","");
 }
 
 async function surpriseMe(){
@@ -843,7 +856,7 @@ if(surpriseBtn) surpriseBtn.addEventListener("click",surpriseMe);
 function runCatalog(page,query=search.value.trim()){
   if(viewKey==="list") return loadWatchlistView(query);
   if(query) loadUnifiedSearch(query);
-  else loadCatalog(page,query,{genre:genreFilter.value,year:yearFilter.value});
+  else loadCatalog(page,query,{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
 }
 
 async function buildContinueWatchingItems(){
@@ -991,15 +1004,71 @@ function fillOptions(select,options){
   });
 }
 
+function updateGenreFilterLabel(){
+  if(!genreFilterLabel) return;
+  if(!selectedGenres.length) genreFilterLabel.textContent="Select genre";
+  else if(selectedGenres.length===1){
+    const match=GENRES[viewKey].find(genreDef=>String(genreDef.id)===String(selectedGenres[0]));
+    genreFilterLabel.textContent=match?match.label:"1 genre";
+  }else{
+    genreFilterLabel.textContent=selectedGenres.length+" genres selected";
+  }
+}
+
+function renderGenreFilterOptions(){
+  if(!genreFilterPanel) return;
+  selectedGenres=selectedGenres.filter(value=>GENRES[viewKey].some(genreDef=>String(genreDef.id)===String(value)));
+  genreFilterPanel.replaceChildren();
+  GENRES[viewKey].forEach(genreDef=>{
+    const row=document.createElement("label"); row.className="filter-checkbox-row";
+    const box=document.createElement("input"); box.type="checkbox"; box.value=String(genreDef.id);
+    box.checked=selectedGenres.includes(String(genreDef.id));
+    const span=document.createElement("span"); span.textContent=genreDef.label;
+    row.append(box,span);
+    genreFilterPanel.append(row);
+  });
+  updateGenreFilterLabel();
+}
+
+if(genreFilterPanel) genreFilterPanel.addEventListener("change",event=>{
+  if(event.target.type!=="checkbox") return;
+  const value=event.target.value;
+  if(event.target.checked){ if(!selectedGenres.includes(value)) selectedGenres.push(value); }
+  else { selectedGenres=selectedGenres.filter(existing=>existing!==value); }
+  updateGenreFilterLabel();
+  if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
+});
+if(genreFilterBtn) genreFilterBtn.addEventListener("click",event=>{
+  event.stopPropagation();
+  const willOpen=genreFilterPanel.hidden;
+  genreFilterPanel.hidden=!willOpen;
+  genreFilterBtn.setAttribute("aria-expanded",String(willOpen));
+});
+document.addEventListener("click",event=>{
+  if(genreFilterField&&!genreFilterField.contains(event.target)&&genreFilterPanel&&!genreFilterPanel.hidden){
+    genreFilterPanel.hidden=true;
+    genreFilterBtn.setAttribute("aria-expanded","false");
+  }
+});
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape"&&genreFilterPanel&&!genreFilterPanel.hidden){
+    genreFilterPanel.hidden=true;
+    genreFilterBtn.setAttribute("aria-expanded","false");
+  }
+});
+
 function populateFilterOptions(){
-  const genreOptions=[{value:"",label:"All Genres"}].concat(GENRES[viewKey].map(genreDef=>({value:genreDef.id,label:genreDef.label})));
-  fillOptions(genreFilter,genreOptions);
-  genreFilter.value=requestedGenre||"";
+  renderGenreFilterOptions();
   const currentYear=new Date().getFullYear();
   const yearOptions=[{value:"",label:"All Years"}];
   for(let year=currentYear+1;year>=1980;year--) yearOptions.push({value:String(year),label:String(year)});
   fillOptions(yearFilter,yearOptions);
   yearFilter.value=requestedYear||"";
+  if(seasonFilterCatalog){
+    const seasonOptions=[{value:"",label:"All Seasons"},{value:"WINTER",label:"Winter"},{value:"SPRING",label:"Spring"},{value:"SUMMER",label:"Summer"},{value:"FALL",label:"Fall"}];
+    fillOptions(seasonFilterCatalog,seasonOptions);
+    seasonFilterCatalog.value=requestedSeason||"";
+  }
 }
 
 function renderEpisodeRow(number,title,details,image,seasonNumber=selectedSeason){
@@ -1464,6 +1533,7 @@ search.placeholder=viewKey==="list"?"Search your list...":"Search "+view.title.t
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
 document.querySelector(".catalog-filters").hidden=viewKey==="list";
+if(seasonFilterField) seasonFilterField.hidden=viewKey!=="anime";
 if(viewKey!=="list") populateFilterOptions();
 search.addEventListener("input",()=>{
   clearTimeout(searchTimer);
@@ -1471,8 +1541,8 @@ search.addEventListener("input",()=>{
     runCatalog(1,search.value.trim());
   },300);
 });
-genreFilter.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:genreFilter.value,year:yearFilter.value}); });
-yearFilter.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:genreFilter.value,year:yearFilter.value}); });
+yearFilter.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}); });
+if(seasonFilterCatalog) seasonFilterCatalog.addEventListener("change",()=>{ if(!search.value.trim()) loadCatalog(1,"",{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}); });
   seasonSelect.addEventListener("change",()=>{
       if(!activeItem) return;
       if(activeItem.type==="TV"){

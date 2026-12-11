@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261211165014">
+  <link rel="stylesheet" href="style.css?v=20261211172652">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -60,7 +60,14 @@
         <span class="section-note" id="catalogNote">Popular titles</span>
       </div>
       <div class="catalog-filters">
-        <label class="filter-field">Genre<select id="genreFilter"></select></label>
+        <div class="filter-field filter-multiselect" id="genreFilterField">
+          <span class="filter-field-label">Genre</span>
+          <button type="button" class="filter-multiselect-btn" id="genreFilterBtn" aria-haspopup="listbox" aria-expanded="false">
+            <span id="genreFilterLabel">Select genre</span><span class="filter-caret">▾</span>
+          </button>
+          <div class="filter-multiselect-panel" id="genreFilterPanel" role="listbox" hidden></div>
+        </div>
+        <label class="filter-field" id="seasonFilterField">Season<select id="seasonFilterCatalog"></select></label>
         <label class="filter-field">Year<select id="yearFilter"></select></label>
       </div>
       <div class="poster-grid" id="posterGrid" aria-live="polite"></div>
@@ -149,6 +156,6 @@
   </div>
 
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
-  <script src="script.js?v=20261211165014"></script>
+  <script src="script.js?v=20261211172652"></script>
 </body>
 </html>

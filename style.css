@@ -272,6 +272,19 @@ footer p{font-size:11px;color:#777b88}
 .filter-field select{background:#14151c;color:#fff;border:1px solid #ffffff1e;border-radius:6px;padding:7px 10px;font-size:13px;font-weight:600;min-width:140px;cursor:pointer}
 .filter-field select:focus-visible{outline:2px solid var(--red);outline-offset:1px}
 
+.filter-multiselect{position:relative}
+.filter-field-label{display:block}
+.filter-multiselect-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#14151c;color:#fff;border:1px solid #ffffff1e;border-radius:6px;padding:7px 10px;font-size:13px;font-weight:600;min-width:160px;cursor:pointer;text-align:left;text-transform:none;letter-spacing:normal}
+.filter-multiselect-btn:hover{border-color:#ffffff40}
+.filter-multiselect-btn[aria-expanded="true"]{border-color:var(--red)}
+.filter-caret{font-size:10px;color:#9296a2;transition:transform .15s ease}
+.filter-multiselect-btn[aria-expanded="true"] .filter-caret{transform:rotate(180deg)}
+.filter-multiselect-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:420px;max-width:80vw;max-height:320px;overflow-y:auto;background:#14151c;border:1px solid #ffffff22;border-radius:8px;padding:10px;display:grid;grid-template-columns:repeat(2,1fr);gap:2px 14px;box-shadow:0 12px 32px #00000080}
+.filter-multiselect-panel[hidden]{display:none}
+.filter-checkbox-row{display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:13px;font-weight:600;color:#e4e5ea;text-transform:none;letter-spacing:normal;cursor:pointer;border-radius:4px}
+.filter-checkbox-row:hover{background:#ffffff0c}
+.filter-checkbox-row input{accent-color:var(--red);width:15px;height:15px;cursor:pointer;flex:0 0 auto}
+
 .more-like-this{margin-top:20px;padding-top:18px;border-top:1px solid #ffffff14}
 .more-like-this .content-row-strip .poster-card{flex:0 0 130px}
 
@@ -282,6 +295,8 @@ footer p{font-size:11px;color:#777b88}
   .content-row-title{font-size:19px}
   .catalog-filters{gap:8px}
   .filter-field select{min-width:0;padding:6px 8px;font-size:12px}
+  .filter-multiselect-btn{min-width:0;padding:6px 8px;font-size:12px}
+  .filter-multiselect-panel{grid-template-columns:1fr;width:min(280px,86vw)}
 }
 @media(max-width:420px){
   .content-row-strip .poster-card{flex:0 0 132px}
