@@ -6,6 +6,22 @@ html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--white);font-family:'DM Sans',Helvetica,Arial,sans-serif}
 a{color:inherit;text-decoration:none}
 
+.auth-gate{position:fixed;inset:0;z-index:9999;background:radial-gradient(ellipse at top,#2a0b0e 0%,#08090d 60%);display:flex;align-items:center;justify-content:center;padding:20px}
+.auth-gate.is-hidden{display:none}
+.auth-box{width:100%;max-width:360px;background:#000000c2;border:1px solid #ffffff1a;border-radius:10px;padding:36px 32px;text-align:center}
+.auth-logo{font-size:26px;font-weight:800;color:var(--red);letter-spacing:.02em;margin-bottom:6px}
+.auth-logo span{color:#fff}
+.auth-tag{color:var(--muted);font-size:13px;margin-bottom:22px}
+.auth-box form{display:flex;flex-direction:column;gap:10px}
+.auth-box input{background:#1a1c24;border:1px solid #ffffff22;border-radius:6px;color:#fff;padding:12px 14px;font-size:14px}
+.auth-box input:focus{outline:none;border-color:var(--red)}
+.auth-box button{margin-top:6px;background:var(--red);color:#fff;border:0;border-radius:6px;padding:12px 14px;font-size:14px;font-weight:700;cursor:pointer;transition:background .15s ease}
+.auth-box button:hover{background:#ff0a16}
+.auth-error{color:var(--red);font-size:13px;margin-top:14px}
+body.auth-locked{overflow:hidden}
+#logoutLink{opacity:.75;font-size:13px}
+#logoutLink:hover{opacity:1}
+
 .topbar{height:68px;padding:0 4%;display:flex;align-items:center;gap:44px;background:linear-gradient(180deg,#000000e6 0%,transparent 100%);position:fixed;top:0;left:0;right:0;z-index:20;border-bottom:1px solid transparent;transition:background .3s ease,border-color .3s ease}
 .topbar.scrolled{background:rgba(8,9,13,.97);border-bottom-color:#ffffff14}
 .brand{font-family:Manrope,sans-serif;font-size:27px;font-weight:800;letter-spacing:-1.4px;color:var(--red)}

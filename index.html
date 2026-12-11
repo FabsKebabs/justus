@@ -5,9 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261211145610">
+  <link rel="stylesheet" href="style.css?v=20261211154153">
 </head>
 <body>
+  <div id="authGate" class="auth-gate">
+    <div class="auth-box">
+      <div class="auth-logo">We<span>Flix</span></div>
+      <p class="auth-tag">Private site — enter the login you were given.</p>
+      <form id="authForm" autocomplete="off">
+        <input id="authUser" type="text" placeholder="Username" autocomplete="username" required>
+        <input id="authPass" type="password" placeholder="Password" autocomplete="current-password" required>
+        <button type="submit">Enter</button>
+      </form>
+      <p id="authError" class="auth-error" hidden>Wrong username or password.</p>
+    </div>
+  </div>
+
   <header class="topbar" id="topbar">
     <a class="brand" href="#" aria-label="WeFlix home">We<span>Flix</span></a>
     <nav data-catalog-nav aria-label="Main navigation">
@@ -15,6 +28,7 @@
       <a data-view="tv" href="?view=tv&page=1">TV Shows</a>
       <a data-view="anime" href="?view=anime&page=1">Anime</a>
       <a data-view="list" href="?view=list&page=1">My List</a>
+      <a href="#" id="logoutLink" title="Log out">Log out</a>
     </nav>
     <button class="surprise-btn" id="surpriseBtn" type="button" title="Pick something random to watch">🎲 Surprise Me</button>
     <label class="search-wrap">
@@ -135,6 +149,6 @@
   </div>
 
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
-  <script src="script.js?v=20261211145610"></script>
+  <script src="script.js?v=20261211154153"></script>
 </body>
 </html>

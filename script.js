@@ -1,3 +1,47 @@
+// ---- Private access gate ----
+// Edit this list to add/remove people. username -> password. Not secure against
+// anyone who views page source — it's a speed bump to keep the site private, not real auth.
+const AUTH_USERS={
+  "fabio":"changeme1",
+  "guest":"changeme2"
+};
+(function authGate(){
+  const AUTH_KEY="weflix.auth.v1";
+  const gate=document.querySelector("#authGate");
+  const form=document.querySelector("#authForm");
+  const errorEl=document.querySelector("#authError");
+  function isLoggedIn(){
+    try{ return !!localStorage.getItem(AUTH_KEY); }catch{ return false; }
+  }
+  function reveal(){
+    if(gate) gate.classList.add("is-hidden");
+    document.body.classList.remove("auth-locked");
+  }
+  if(isLoggedIn()){ reveal(); }
+  else { document.body.classList.add("auth-locked"); }
+  if(form){
+    form.addEventListener("submit",event=>{
+      event.preventDefault();
+      const user=document.querySelector("#authUser").value.trim().toLowerCase();
+      const pass=document.querySelector("#authPass").value;
+      if(AUTH_USERS[user]&&AUTH_USERS[user]===pass){
+        try{ localStorage.setItem(AUTH_KEY,user); }catch{}
+        if(errorEl) errorEl.hidden=true;
+        reveal();
+      }else{
+        if(errorEl) errorEl.hidden=false;
+        document.querySelector("#authPass").value="";
+      }
+    });
+  }
+  const logoutLink=document.querySelector("#logoutLink");
+  if(logoutLink) logoutLink.addEventListener("click",event=>{
+    event.preventDefault();
+    try{ localStorage.removeItem(AUTH_KEY); }catch{}
+    location.reload();
+  });
+})();
+
 // ---- Direct TMDB / AniList API access (no backend needed) ----
 const TMDB_TOKEN="eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJlY2E2OTQ2NzViNDJjYTdhZGJiM2UyNjdiNjUwMzMwMSIsIm5iZiI6MTczOTIzNDQ1OC4zNDIwMDAyLCJzdWIiOiI2N2FhOWM5YTdjOTkxMDgxNGY5YjkyM2EiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.8qwpnBHSrLxJD1Wh8s9YjpuIjI7M_MgKzLuB6AH5xJs";
 const TMDB_BASE="https://api.themoviedb.org/3/";
