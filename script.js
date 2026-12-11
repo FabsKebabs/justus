@@ -96,6 +96,7 @@ function mapAnilistResults(media){
       poster_path:item.coverImage&&item.coverImage.large,
       backdrop_path:item.bannerImage,
       genre:(item.genres&&item.genres[0])||"Anime",
+      genres:item.genres||[],
       episodes:item.episodes
     };
   });
@@ -547,6 +548,16 @@ function toggleLike(item){
   try { localStorage.setItem(LIKES_KEY,JSON.stringify(likes)); } catch {}
 }
 
+function pickDisplayGenre(result,type){
+  if(type==="Anime"&&Array.isArray(result.genres)&&result.genres.length){
+    if(selectedGenres&&selectedGenres.length){
+      const match=result.genres.find(genreName=>selectedGenres.includes(genreName));
+      if(match) return match;
+    }
+    return result.genres[0];
+  }
+  return result.genre;
+}
 function toItem(result,typeOverride){
   const type=typeOverride||view.type;
   const source=type==="Anime"?"anilist":"tmdb";
@@ -557,7 +568,7 @@ function toItem(result,typeOverride){
     anilistId:source==="anilist"?result.id:null,
     episodes:source==="anilist"?result.episodes:null,
     year:result.year||"Year unknown",
-    genre:result.genre||(type==="Movie"?"Movie":type==="TV"?"TV series":"Anime"),
+    genre:pickDisplayGenre(result,type)||(type==="Movie"?"Movie":type==="TV"?"TV series":"Anime"),
     image:result.poster_path?(result.poster_path.startsWith("http")?result.poster_path:"https://image.tmdb.org/t/p/w500"+result.poster_path):"",
     backdrop:result.backdrop_path?(result.backdrop_path.startsWith("http")?result.backdrop_path:"https://image.tmdb.org/t/p/w1280"+result.backdrop_path):""
   };
