@@ -3,7 +3,7 @@
 // anyone who views page source — it's a speed bump to keep the site private, not real auth.
 const AUTH_USERS={
   "fabio":"changeme1",
-  "guest":"changeme2"
+  "Antonio":"ILikeBigButtsAndICannotLie3000@",
 };
 (function authGate(){
   const AUTH_KEY="weflix.auth.v1";
