@@ -1573,4 +1573,4 @@ window.addEventListener("popstate",()=>location.reload());
 document.querySelector("#year").textContent=new Date().getFullYear();
 if(viewKey==="list") loadWatchlistView(searchQuery);
 else if(searchQuery) loadUnifiedSearch(searchQuery);
-else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear});
+else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear,season:requestedSeason});
