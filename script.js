@@ -1543,6 +1543,7 @@ document.querySelector("#catalogNote").textContent=view.note;
 search.placeholder=viewKey==="list"?"Search your list...":"Search "+view.title.toLowerCase()+"...";
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
+document.body.classList.add("view-"+viewKey);
 document.querySelector(".catalog-filters").hidden=viewKey==="list";
 if(seasonFilterField) seasonFilterField.hidden=viewKey!=="anime";
 if(viewKey!=="list") populateFilterOptions();
