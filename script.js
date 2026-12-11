@@ -135,6 +135,10 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const tagLookup=new Set(GENRES.anime.filter(genreDef=>genreDef.kind==="tag").map(genreDef=>genreDef.id));
   const genreList=selectedValues.filter(value=>!tagLookup.has(value));
   const tagList=selectedValues.filter(value=>tagLookup.has(value));
+  // AniList's genre_in/tag_in only match ANY of the given values (OR). When more than
+  // one genre/tag is selected we want titles that have ALL of them (AND), so we over-fetch
+  // a wider OR-matched set and narrow it down ourselves below.
+  const needsAndFilter=(genreList.length+tagList.length)>1;
   const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genreIn: [String], $tagIn: [String], $seasonYear: Int, $season: MediaSeason) {
     Page(page: $page, perPage: $perPage) {
       pageInfo { currentPage lastPage total }
@@ -151,7 +155,7 @@ async function fetchAnimeCatalog(page,query,filters={}){
     }
   }`;
   const payload=await anilistFetch(graphqlQuery,{
-    page:safePage,perPage:20,
+    page:safePage,perPage:needsAndFilter?50:20,
     search:query?query.slice(0,120):null,
     genreIn:genreList.length?genreList:null,
     tagIn:tagList.length?tagList:null,
@@ -160,6 +164,13 @@ async function fetchAnimeCatalog(page,query,filters={}){
   });
   const pageData=(payload.data&&payload.data.Page)||{};
   const pageInfo=pageData.pageInfo||{};
+  if(needsAndFilter&&Array.isArray(pageData.media)){
+    pageData.media=pageData.media.filter(item=>{
+      const itemGenres=item.genres||[];
+      const itemTags=(item.tags||[]).map(tag=>tag&&tag.name).filter(Boolean);
+      return genreList.every(name=>itemGenres.includes(name))&&tagList.every(name=>itemTags.includes(name));
+    }).slice(0,20);
+  }
   const results=mapAnilistResults(pageData.media);
   return {
     page:pageInfo.currentPage||safePage,
