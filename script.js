@@ -819,8 +819,8 @@ function wrapRowScroller(strip){
     wrapper=document.createElement("div"); wrapper.className="row-scroller";
     if(strip.parentElement) strip.parentElement.insertBefore(wrapper,strip);
     wrapper.appendChild(strip);
-    const prevBtn=document.createElement("button"); prevBtn.type="button"; prevBtn.className="row-arrow row-arrow-prev"; prevBtn.setAttribute("aria-label","Scroll left"); prevBtn.innerHTML="&#8249;";
-    const nextBtn=document.createElement("button"); nextBtn.type="button"; nextBtn.className="row-arrow row-arrow-next"; nextBtn.setAttribute("aria-label","Scroll right"); nextBtn.innerHTML="&#8250;";
+    const prevBtn=document.createElement("button"); prevBtn.type="button"; prevBtn.className="row-arrow row-arrow-prev"; prevBtn.setAttribute("aria-label","Scroll left"); prevBtn.innerHTML="<span>&#10094;</span>";
+    const nextBtn=document.createElement("button"); nextBtn.type="button"; nextBtn.className="row-arrow row-arrow-next"; nextBtn.setAttribute("aria-label","Scroll right"); nextBtn.innerHTML="<span>&#10095;</span>";
     prevBtn.addEventListener("click",()=>{ strip.scrollBy({left:-strip.clientWidth*0.85,behavior:"smooth"}); });
     nextBtn.addEventListener("click",()=>{ strip.scrollBy({left:strip.clientWidth*0.85,behavior:"smooth"}); });
     const updateArrows=()=>{

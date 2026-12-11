@@ -225,11 +225,12 @@ footer p{font-size:11px;color:#777b88}
 .content-row-strip .poster-card{flex:0 0 160px;scroll-snap-align:start}
 
 .row-scroller{position:relative}
-.row-arrow{position:absolute;top:0;bottom:4px;width:52px;display:flex;align-items:center;justify-content:center;border:0;color:#fff;font-size:34px;line-height:1;cursor:pointer;z-index:5;opacity:0;transition:opacity .18s ease,background-color .18s ease;background:linear-gradient(90deg,#08090dd9,transparent)}
-.row-arrow-next{right:0;left:auto;background:linear-gradient(270deg,#08090dd9,transparent)}
+.row-arrow{position:absolute;top:0;bottom:4px;width:60px;display:flex;align-items:center;justify-content:center;border:0;color:#fff;font-size:20px;font-weight:700;line-height:1;cursor:pointer;z-index:5;opacity:0;transition:opacity .18s ease;background:linear-gradient(90deg,#08090de6 0%,#08090d99 55%,transparent 100%)}
+.row-arrow-next{right:0;left:auto;background:linear-gradient(270deg,#08090de6 0%,#08090d99 55%,transparent 100%)}
 .row-arrow-prev{left:0}
 .row-scroller:hover .row-arrow{opacity:1}
-.row-arrow:hover{background-color:#08090df0}
+.row-arrow span{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#000000b3;border:1px solid #ffffff40;transition:background-color .18s ease,transform .15s ease}
+.row-arrow:hover span{background-color:#000000e6;transform:scale(1.08)}
 .row-arrow.is-hidden{display:none}
 @media(hover:none){.row-arrow{display:none}}
 
