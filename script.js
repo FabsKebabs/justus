@@ -97,6 +97,7 @@ function mapAnilistResults(media){
       backdrop_path:item.bannerImage,
       genre:(item.genres&&item.genres[0])||"Anime",
       genres:item.genres||[],
+      tags:(item.tags||[]).map(tag=>tag&&tag.name).filter(Boolean),
       episodes:item.episodes
     };
   });
@@ -130,17 +131,21 @@ async function fetchTmdbCatalog(apiType,page,query,filters={}){
 
 async function fetchAnimeCatalog(page,query,filters={}){
   const safePage=Math.min(Math.max(page,1),500);
-  const genreList=filters.genre?filters.genre.split("|").filter(Boolean):null;
-  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genreIn: [String], $seasonYear: Int, $season: MediaSeason) {
+  const selectedValues=filters.genre?filters.genre.split("|").filter(Boolean):[];
+  const tagLookup=new Set(GENRES.anime.filter(genreDef=>genreDef.kind==="tag").map(genreDef=>genreDef.id));
+  const genreList=selectedValues.filter(value=>!tagLookup.has(value));
+  const tagList=selectedValues.filter(value=>tagLookup.has(value));
+  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genreIn: [String], $tagIn: [String], $seasonYear: Int, $season: MediaSeason) {
     Page(page: $page, perPage: $perPage) {
       pageInfo { currentPage lastPage total }
-      media(type: ANIME, sort: POPULARITY_DESC, search: $search, genre_in: $genreIn, seasonYear: $seasonYear, season: $season, isAdult: false) {
+      media(type: ANIME, sort: POPULARITY_DESC, search: $search, genre_in: $genreIn, tag_in: $tagIn, seasonYear: $seasonYear, season: $season, isAdult: false) {
         id
         title { english romaji }
         coverImage { large }
         bannerImage
         startDate { year }
         genres
+        tags { name }
         episodes
       }
     }
@@ -148,7 +153,8 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const payload=await anilistFetch(graphqlQuery,{
     page:safePage,perPage:20,
     search:query?query.slice(0,120):null,
-    genreIn:genreList&&genreList.length?genreList:null,
+    genreIn:genreList.length?genreList:null,
+    tagIn:tagList.length?tagList:null,
     seasonYear:filters.year?Number(filters.year):null,
     season:filters.season||null
   });
@@ -378,7 +384,7 @@ async function fetchInfoDetails(item){
 const GENRES={
   movies:[{id:28,label:"Action"},{id:35,label:"Comedy"},{id:27,label:"Horror"},{id:878,label:"Sci-Fi"},{id:18,label:"Drama"},{id:16,label:"Animation"}],
   tv:[{id:10759,label:"Action & Adventure"},{id:35,label:"Comedy"},{id:18,label:"Drama"},{id:10765,label:"Sci-Fi & Fantasy"},{id:80,label:"Crime"},{id:16,label:"Animation"}],
-  anime:[{id:"Action",label:"Action"},{id:"Comedy",label:"Comedy"},{id:"Romance",label:"Romance"},{id:"Fantasy",label:"Fantasy"},{id:"Drama",label:"Drama"},{id:"Horror",label:"Horror"},{id:"Adventure",label:"Adventure"},{id:"Ecchi",label:"Ecchi"},{id:"Mahou Shoujo",label:"Mahou Shoujo"},{id:"Mecha",label:"Mecha"},{id:"Music",label:"Music"},{id:"Mystery",label:"Mystery"},{id:"Psychological",label:"Psychological"},{id:"Sci-Fi",label:"Sci-Fi"},{id:"Slice of Life",label:"Slice of Life"},{id:"Sports",label:"Sports"},{id:"Supernatural",label:"Supernatural"},{id:"Thriller",label:"Thriller"}]
+  anime:[{id:"Action",label:"Action"},{id:"Comedy",label:"Comedy"},{id:"Romance",label:"Romance"},{id:"Fantasy",label:"Fantasy"},{id:"Drama",label:"Drama"},{id:"Horror",label:"Horror"},{id:"Isekai",label:"Isekai",kind:"tag"},{id:"Adventure",label:"Adventure"},{id:"Ecchi",label:"Ecchi"},{id:"Mahou Shoujo",label:"Mahou Shoujo"},{id:"Mecha",label:"Mecha"},{id:"Music",label:"Music"},{id:"Mystery",label:"Mystery"},{id:"Psychological",label:"Psychological"},{id:"Sci-Fi",label:"Sci-Fi"},{id:"Slice of Life",label:"Slice of Life"},{id:"Sports",label:"Sports"},{id:"Supernatural",label:"Supernatural"},{id:"Thriller",label:"Thriller"}]
 };
 
 const views={
@@ -551,8 +557,10 @@ function toggleLike(item){
 function pickDisplayGenre(result,type){
   if(type==="Anime"&&Array.isArray(result.genres)&&result.genres.length){
     if(selectedGenres&&selectedGenres.length){
-      const match=result.genres.find(genreName=>selectedGenres.includes(genreName));
-      if(match) return match;
+      const genreMatch=result.genres.find(genreName=>selectedGenres.includes(genreName));
+      if(genreMatch) return genreMatch;
+      const tagMatch=Array.isArray(result.tags)&&result.tags.find(tagName=>selectedGenres.includes(tagName));
+      if(tagMatch) return tagMatch;
     }
     return result.genres[0];
   }
@@ -1543,7 +1551,6 @@ document.querySelector("#catalogNote").textContent=view.note;
 search.placeholder=viewKey==="list"?"Search your list...":"Search "+view.title.toLowerCase()+"...";
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
-document.body.classList.add("view-"+viewKey);
 document.querySelector(".catalog-filters").hidden=viewKey==="list";
 if(seasonFilterField) seasonFilterField.hidden=viewKey!=="anime";
 if(viewKey!=="list") populateFilterOptions();
