@@ -1,11 +1,8 @@
 // ---- Private access gate ----
-// Edit this list to add/remove people. username -> password. Not secure against
-// anyone who views page source — it's a speed bump to keep the site private, not real auth.
-const AUTH_USERS={
-  "fabio":"changeme1",
-  "Antonio":"ILikeBigButtsAndICannotLie3000@",
-  "Squirrel":"CatsAreCool@",
-};
+// Logins (username -> password) live in Firebase (Firestore: config/passwords), not here,
+// so they don't sit in plain text in this file on GitHub. To add/remove a person, edit that
+// document directly in the Firebase console. Still not real auth against someone who opens
+// dev tools and reads the network request — just not visible from "view page source" anymore.
 function withSession(callback){
   if(window.weflixSession){ callback(window.weflixSession); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixSession),{once:true}); }
@@ -31,8 +28,8 @@ function refreshPasswordOverrides(){
   passwordOverridesPromise=null;
   return loadPasswordOverrides();
 }
-function effectivePassword(user,overrides){
-  return (overrides&&Object.prototype.hasOwnProperty.call(overrides,user))?overrides[user]:AUTH_USERS[user];
+function effectivePassword(user,credentials){
+  return credentials?credentials[user]:undefined;
 }
 // kick off an early fetch so it's usually ready by the time someone submits a form
 loadPasswordOverrides();
@@ -63,9 +60,9 @@ loadPasswordOverrides();
   function currentUser(){
     try{ return localStorage.getItem(AUTH_KEY); }catch{ return null; }
   }
-  function findCanonicalUser(input){
+  function findCanonicalUser(input,credentials){
     const target=input.toLowerCase();
-    return Object.keys(AUTH_USERS).find(key=>key.toLowerCase()===target)||null;
+    return Object.keys(credentials||{}).find(key=>key.toLowerCase()===target)||null;
   }
   function reveal(){
     if(gate) gate.classList.add("is-hidden");
@@ -118,9 +115,9 @@ loadPasswordOverrides();
     form.addEventListener("submit",async event=>{
       event.preventDefault();
       const typed=document.querySelector("#authUser").value.trim();
-      const user=findCanonicalUser(typed);
       const pass=document.querySelector("#authPass").value;
       const overrides=await loadPasswordOverrides();
+      const user=findCanonicalUser(typed,overrides);
       const expected=user?effectivePassword(user,overrides):null;
       if(user&&expected&&expected===pass){
         try{ localStorage.setItem(AUTH_KEY,user); }catch{}
