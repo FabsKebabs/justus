@@ -34,6 +34,15 @@ body.auth-locked{overflow:hidden}
 .settings-close{margin-top:10px;background:none !important;border:1px solid #ffffff24 !important;color:var(--muted) !important;font-weight:600 !important}
 .settings-close:hover{color:#fff !important;border-color:#ffffff40 !important}
 
+.activity-toast{position:fixed;top:84px;right:20px;z-index:998;max-width:320px;width:calc(100vw - 40px);background:#14151c;border:1px solid #ffffff22;border-radius:10px;box-shadow:0 14px 40px #00000080;padding:14px 16px}
+.activity-toast[hidden]{display:none}
+.activity-toast-header{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.activity-toast-header button{background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:0;line-height:1}
+.activity-toast-header button:hover{color:#fff}
+#activityToastList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#activityToastList li{font-size:13px;color:#d2d3da;line-height:1.4}
+#activityToastList li b{color:#fff}
+
 .topbar{height:68px;padding:0 4%;display:flex;align-items:center;gap:44px;background:linear-gradient(180deg,#000000e6 0%,transparent 100%);position:fixed;top:0;left:0;right:0;z-index:20;border-bottom:1px solid transparent;transition:background .3s ease,border-color .3s ease}
 .topbar.scrolled{background:rgba(8,9,13,.97);border-bottom-color:#ffffff14}
 .brand{font-family:Manrope,sans-serif;font-size:27px;font-weight:800;letter-spacing:-1.4px;color:var(--red)}
@@ -312,6 +321,7 @@ footer p{font-size:11px;color:#777b88}
   .filter-field select{min-width:0;padding:6px 8px;font-size:12px}
   .filter-multiselect-btn{min-width:0;padding:6px 8px;font-size:12px}
   .filter-multiselect-panel{grid-template-columns:1fr;width:min(280px,86vw)}
+  .activity-toast{top:auto;bottom:16px;right:16px;left:16px;width:auto;max-width:none}
 }
 @media(max-width:420px){
   .content-row-strip .poster-card{flex:0 0 132px}

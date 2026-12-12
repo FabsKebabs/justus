@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261212145354">
+  <link rel="stylesheet" href="style.css?v=20261212150226">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -34,6 +34,14 @@
       <p id="settingsMessage" class="auth-error" hidden></p>
       <button type="button" class="settings-close" id="closeSettingsBtn">Close</button>
     </div>
+  </div>
+
+  <div id="activityToast" class="activity-toast" hidden>
+    <div class="activity-toast-header">
+      <span>Since you were last here</span>
+      <button type="button" id="activityToastClose" aria-label="Dismiss">✕</button>
+    </div>
+    <ul id="activityToastList"></ul>
   </div>
 
   <header class="topbar" id="topbar">
@@ -182,7 +190,7 @@
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -217,12 +225,23 @@
           await setDoc(doc(db,"config","passwords"),{[username]: newPassword},{merge:true});
         }
       };
+      window.weflixActivity = {
+        async log(username, type, title, deviceId){
+          await addDoc(collection(db,"activity",username,"log"),{type,title,deviceId,ts:Date.now()});
+        },
+        async since(username, sinceTs, deviceId){
+          const q = query(collection(db,"activity",username,"log"), where("ts",">",sinceTs));
+          const snap = await getDocs(q);
+          return snap.docs.map(d=>d.data()).filter(e=>e.deviceId!==deviceId).sort((a,b)=>a.ts-b.ts);
+        }
+      };
     }catch(e){
       window.weflixSession=null;
+      window.weflixActivity=null;
       window.weflixAuth=null;
     }
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261212145354"></script>
+  <script src="script.js?v=20261212150226"></script>
 </body>
 </html>

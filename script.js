@@ -11,6 +11,63 @@ function withAuth(callback){
   if(window.weflixAuth){ callback(window.weflixAuth); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixAuth),{once:true}); }
 }
+function withActivity(callback){
+  if(window.weflixActivity){ callback(window.weflixActivity); }
+  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixActivity),{once:true}); }
+}
+
+// ---- Account activity feed (watchlist adds / started watching), shared via Firebase so it
+// shows up for you even if it happened on a different device under the same login ----
+let currentDeviceId=null;
+function loggedInUser(){
+  try{ return localStorage.getItem("weflix.auth.v1"); }catch{ return null; }
+}
+function logActivity(type,title){
+  const user=loggedInUser();
+  if(!user||!title) return;
+  withActivity(activity=>{
+    if(!activity) return;
+    activity.log(user,type,title,currentDeviceId).catch(()=>{});
+  });
+}
+function activitySeenKey(user){ return "weflix.activity.seen."+user+".v1"; }
+function showActivityToast(events){
+  const toast=document.querySelector("#activityToast");
+  const list=document.querySelector("#activityToastList");
+  if(!toast||!list||!events.length) return;
+  list.replaceChildren();
+  events.slice(0,6).forEach(event=>{
+    const li=document.createElement("li");
+    const strong=document.createElement("b");
+    strong.textContent=event.title||"a title";
+    li.append(event.type==="watching"?"Someone started watching ":"Someone added ",strong,event.type==="watching"?"":" to the watchlist");
+    list.appendChild(li);
+  });
+  if(events.length>6){
+    const li=document.createElement("li");
+    li.textContent="+"+(events.length-6)+" more";
+    list.appendChild(li);
+  }
+  toast.hidden=false;
+  clearTimeout(showActivityToast._timer);
+  showActivityToast._timer=setTimeout(()=>{ toast.hidden=true; },15000);
+}
+function checkActivity(user){
+  if(!user) return;
+  let lastSeen;
+  try{ lastSeen=localStorage.getItem(activitySeenKey(user)); }catch{ lastSeen=null; }
+  if(!lastSeen){
+    try{ localStorage.setItem(activitySeenKey(user),String(Date.now())); }catch{}
+    return;
+  }
+  withActivity(activity=>{
+    if(!activity) return;
+    activity.since(user,Number(lastSeen),currentDeviceId).then(events=>{
+      if(events&&events.length) showActivityToast(events);
+      try{ localStorage.setItem(activitySeenKey(user),String(Date.now())); }catch{}
+    }).catch(()=>{});
+  });
+}
 
 let passwordOverridesPromise=null;
 function loadPasswordOverrides(){
@@ -53,6 +110,7 @@ loadPasswordOverrides();
     return id;
   }
   const deviceId=getDeviceId();
+  currentDeviceId=deviceId;
 
   function isLoggedIn(){
     try{ return !!localStorage.getItem(AUTH_KEY); }catch{ return false; }
@@ -95,6 +153,7 @@ loadPasswordOverrides();
     reveal();
     const user=currentUser();
     if(user){
+      checkActivity(user);
       withSession(session=>{
         if(!session) return;
         session.check(user).then(data=>{
@@ -123,6 +182,7 @@ loadPasswordOverrides();
         try{ localStorage.setItem(AUTH_KEY,user); }catch{}
         if(errorEl) errorEl.hidden=true;
         reveal();
+        checkActivity(user);
         const session=await new Promise(resolve=>withSession(resolve));
         if(session){ try{ await session.claim(user,deviceId); }catch{} }
         watchForTakeover(user);
@@ -185,6 +245,11 @@ loadPasswordOverrides();
   }
   if(openSettingsBtn) openSettingsBtn.addEventListener("click",openSettings);
   if(closeSettingsBtn) closeSettingsBtn.addEventListener("click",closeSettings);
+  const activityToastClose=document.querySelector("#activityToastClose");
+  if(activityToastClose) activityToastClose.addEventListener("click",()=>{
+    const toast=document.querySelector("#activityToast");
+    if(toast) toast.hidden=true;
+  });
   if(changePasswordForm){
     changePasswordForm.addEventListener("submit",async event=>{
       event.preventDefault();
@@ -733,8 +798,12 @@ function watchlistKey(item){
 function isInWatchlist(item){ return Boolean(watchlist[watchlistKey(item)]); }
 function toggleWatchlist(item){
   const key=watchlistKey(item);
-  if(watchlist[key]) delete watchlist[key];
-  else watchlist[key]={...item,addedAt:Date.now()};
+  if(watchlist[key]){
+    delete watchlist[key];
+  }else{
+    watchlist[key]={...item,addedAt:Date.now()};
+    logActivity("watchlist_add",item.title||item.name);
+  }
   try { localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); } catch {}
 }
 
@@ -1639,6 +1708,7 @@ document.addEventListener("keydown",event=>{ if(event.key==="Escape"&&infoModal.
 
 function openPlayer(item,selection={}){
   activeItem=item;
+  logActivity("watching",item.title);
   document.querySelector("#playerTitle").textContent=item.title;
   frame.title="WeFlix player - "+item.title;
   currentEpisode=null;
