@@ -1065,6 +1065,7 @@ function toggleWatchlist(item){
   }
   try { localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); } catch {}
   markSynced("watchlist",key);
+  scheduleSyncRender("watchlist");
 }
 
 function isLiked(item){ return Boolean(likes[watchlistKey(item)]); }
@@ -1077,6 +1078,7 @@ function toggleLike(item){
   }
   try { localStorage.setItem(LIKES_KEY,JSON.stringify(likes)); } catch {}
   markSynced("likes",key);
+  scheduleSyncRender("likes");
 }
 
 function pickDisplayGenre(result,type){
