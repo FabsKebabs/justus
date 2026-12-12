@@ -15,32 +15,6 @@ function withActivity(callback){
   if(window.weflixActivity){ callback(window.weflixActivity); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixActivity),{once:true}); }
 }
-function withWatchlist(callback){
-  if(window.weflixWatchlist){ callback(window.weflixWatchlist); }
-  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixWatchlist),{once:true}); }
-}
-// One-time pull/push merge whenever someone logs in, so "My List" is shared across every
-// device that logs into this same account, not stuck on whichever device added something.
-function syncWatchlistOnLogin(user){
-  if(!user) return;
-  withWatchlist(wl=>{
-    if(!wl) return;
-    wl.getAll(user).then(remote=>{
-      let changedLocal=false;
-      Object.keys(watchlist).forEach(key=>{
-        if(!remote[key]) wl.upsert(user,key,watchlist[key]).catch(()=>{});
-      });
-      Object.keys(remote).forEach(key=>{
-        if(!watchlist[key]){ watchlist[key]=remote[key]; changedLocal=true; }
-      });
-      if(changedLocal){
-        try{ localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); }catch{}
-        if(typeof viewKey!=="undefined"&&viewKey==="list") loadWatchlistView();
-      }
-    }).catch(()=>{});
-  });
-}
-
 // ---- Account activity feed (watchlist adds / started watching), shared via Firebase so it
 // shows up for you even if it happened on a different device under the same login ----
 let currentDeviceId=null;
@@ -154,6 +128,7 @@ loadPasswordOverrides();
     if(profileName&&user) profileName.textContent=user;
   }
   function forceLogout(message){
+    stopCloudSync();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
     if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
     if(gate) gate.classList.remove("is-hidden");
@@ -179,7 +154,7 @@ loadPasswordOverrides();
     const user=currentUser();
     if(user){
       checkActivity(user);
-      syncWatchlistOnLogin(user);
+      requestCloudSync(user);
       withSession(session=>{
         if(!session) return;
         session.check(user).then(data=>{
@@ -209,7 +184,7 @@ loadPasswordOverrides();
         if(errorEl) errorEl.hidden=true;
         reveal();
         checkActivity(user);
-        syncWatchlistOnLogin(user);
+        requestCloudSync(user);
         const session=await new Promise(resolve=>withSession(resolve));
         if(session){ try{ await session.claim(user,deviceId); }catch{} }
         watchForTakeover(user);
@@ -762,6 +737,261 @@ try { progress=JSON.parse(localStorage.getItem(PROGRESS_KEY)||"{}")||{}; } catch
 try { watchlist=JSON.parse(localStorage.getItem(WATCHLIST_KEY)||"{}")||{}; } catch { watchlist={}; }
 try { likes=JSON.parse(localStorage.getItem(LIKES_KEY)||"{}")||{}; } catch { likes={}; }
 
+// ---- Cloud sync ----
+// My List, likes and all watch progress (which drives Continue Watching) live in Firebase under
+// users/{username}/{watchlist|likes|progress}/{item}. Every item carries a timestamp, and
+// removals are kept as "deleted" markers rather than wiped, so the newest change always wins on
+// every device: removing something on one browser removes it everywhere, instead of the other
+// browser quietly adding it back. localStorage stays as an instant/offline cache.
+const SYNC_META_KEY="weflix.sync.meta.v1";
+const SYNC_MAPS=["watchlist","likes","progress"];
+const SYNC_STORAGE={watchlist:WATCHLIST_KEY,likes:LIKES_KEY,progress:PROGRESS_KEY};
+const PROGRESS_PUSH_INTERVAL=15000;
+let syncMeta=null;
+let syncMetaTimer=null;
+let syncUser=null;
+let syncUnsubs=[];
+let syncStartToken=0;
+const pushTimers={};
+const lastPushAt={};
+let syncRenderTimer=null;
+const syncRenderPending=new Set();
+let homeRowsRendering=false;
+let homeRowsNeedRefresh=false;
+
+function hasOwn(obj,key){ return Object.prototype.hasOwnProperty.call(obj,key); }
+function syncMapObject(name){ return name==="watchlist"?watchlist:name==="likes"?likes:progress; }
+function loadSyncMeta(){
+  try{ syncMeta=JSON.parse(localStorage.getItem(SYNC_META_KEY)||"null"); }catch{ syncMeta=null; }
+  if(!syncMeta||typeof syncMeta!=="object"||!syncMeta.maps) syncMeta={owner:null,legacyImported:false,maps:{}};
+  SYNC_MAPS.forEach(name=>{ if(!syncMeta.maps[name]||typeof syncMeta.maps[name]!=="object") syncMeta.maps[name]={}; });
+}
+loadSyncMeta();
+function saveSyncMeta(){
+  clearTimeout(syncMetaTimer);
+  syncMetaTimer=setTimeout(saveSyncMetaNow,300);
+}
+function saveSyncMetaNow(){
+  clearTimeout(syncMetaTimer);
+  try{ localStorage.setItem(SYNC_META_KEY,JSON.stringify(syncMeta)); }catch{}
+}
+function persistMapLocal(name){
+  try{ localStorage.setItem(SYNC_STORAGE[name],JSON.stringify(syncMapObject(name))); }catch{}
+}
+// Best-guess age for data saved before syncing existed, so a newer change elsewhere still wins.
+function legacyTs(name,value){
+  const row=value||{};
+  return Number(name==="watchlist"?row.addedAt:name==="likes"?row.likedAt:row.ts)||1;
+}
+
+// Called after every local change (add/remove/progress update).
+function markSynced(name,key){
+  const obj=syncMapObject(name);
+  const previous=syncMeta.maps[name][key];
+  const ts=Math.max(Date.now(),previous?previous.ts+1:0);
+  syncMeta.maps[name][key]={ts,del:!hasOwn(obj,key)};
+  saveSyncMeta();
+  schedulePush(name,key);
+}
+function schedulePush(name,key){
+  if(!syncUser) return; // recorded in meta; gets uploaded on the next login/sync
+  if(name!=="progress"){ pushNow(name,key); return; }
+  // progress updates arrive every few seconds while playing: send at most one per 15s per episode
+  const id=name+"|"+key;
+  const since=Date.now()-(lastPushAt[id]||0);
+  if(since>=PROGRESS_PUSH_INTERVAL){ pushNow(name,key); return; }
+  if(pushTimers[id]) return;
+  pushTimers[id]=setTimeout(()=>{ delete pushTimers[id]; pushNow(name,key); },PROGRESS_PUSH_INTERVAL-since);
+}
+function pushNow(name,key){
+  const id=name+"|"+key;
+  if(pushTimers[id]){ clearTimeout(pushTimers[id]); delete pushTimers[id]; }
+  const user=syncUser;
+  const cloud=window.weflixCloud;
+  const entry=syncMeta.maps[name][key];
+  if(!user||!cloud||!entry) return;
+  lastPushAt[id]=Date.now();
+  const value=syncMapObject(name)[key];
+  cloud.put(user,name,key,{
+    k:key,
+    v:entry.del||value===undefined?null:value,
+    del:Boolean(entry.del),
+    ts:entry.ts,
+    dev:currentDeviceId||""
+  }).catch(err=>{ console.warn("[weflix sync] upload failed:",name,key,err&&err.code); });
+}
+function flushPendingPushes(){
+  Object.keys(pushTimers).forEach(id=>{
+    const split=id.indexOf("|");
+    pushNow(id.slice(0,split),id.slice(split+1));
+  });
+}
+window.addEventListener("pagehide",flushPendingPushes);
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") flushPendingPushes(); });
+
+function applyRemoteChanges(name,changes,isInitial){
+  const obj=syncMapObject(name);
+  const metaMap=syncMeta.maps[name];
+  const remoteKeys=new Set();
+  let changed=false;
+  changes.forEach(({type,data})=>{
+    if(!data||typeof data.k!=="string") return;
+    const key=data.k;
+    remoteKeys.add(key);
+    if(type==="removed"){
+      // someone deleted the record directly in the Firebase console
+      if(hasOwn(obj,key)){ delete obj[key]; changed=true; }
+      delete metaMap[key];
+      return;
+    }
+    const remoteTs=Number(data.ts)||0;
+    const local=metaMap[key];
+    const localTs=local?local.ts:(hasOwn(obj,key)?legacyTs(name,obj[key]):-1);
+    if(remoteTs>localTs){
+      if(data.del){
+        if(hasOwn(obj,key)){ delete obj[key]; changed=true; }
+      }else if(JSON.stringify(obj[key])!==JSON.stringify(data.v)){
+        obj[key]=data.v;
+        changed=true;
+      }
+      metaMap[key]={ts:remoteTs,del:Boolean(data.del)};
+    }else if(remoteTs<localTs){
+      // this device has the newer version (e.g. it was changed offline): send it up
+      if(!local) metaMap[key]={ts:localTs,del:!hasOwn(obj,key)};
+      pushNow(name,key);
+    }
+  });
+  if(isInitial){
+    // anything this device knows about that the cloud has never seen gets uploaded
+    Object.keys(obj).forEach(key=>{
+      if(remoteKeys.has(key)) return;
+      if(!metaMap[key]) metaMap[key]={ts:legacyTs(name,obj[key]),del:false};
+      pushNow(name,key);
+    });
+    Object.keys(metaMap).forEach(key=>{
+      if(!remoteKeys.has(key)&&metaMap[key].del) pushNow(name,key);
+    });
+  }
+  saveSyncMeta();
+  if(changed){
+    persistMapLocal(name);
+    scheduleSyncRender(name);
+  }
+}
+
+function waitForFirebase(){
+  return new Promise(resolve=>{
+    if(window.weflixFirebaseReady) resolve(window.weflixCloud||null);
+    else window.addEventListener("weflix-session-ready",()=>resolve(window.weflixCloud||null),{once:true});
+  });
+}
+function requestCloudSync(user){ setTimeout(()=>{ startCloudSync(user); },0); }
+async function startCloudSync(user){
+  if(!user||syncUser===user) return;
+  stopCloudSync();
+  const token=++syncStartToken;
+  const cloud=await waitForFirebase();
+  if(!cloud||token!==syncStartToken) return;
+  if(syncMeta.owner&&syncMeta.owner!==user){
+    // a different person logged in on this browser: start from their cloud data only,
+    // so the previous person's list/progress never leaks into this account
+    watchlist={}; likes={}; progress={};
+    SYNC_MAPS.forEach(name=>{ syncMeta.maps[name]={}; persistMapLocal(name); });
+    syncMeta.legacyImported=true;
+    scheduleSyncRender("all");
+  }
+  syncMeta.owner=user;
+  saveSyncMetaNow();
+  if(!syncMeta.legacyImported&&window.weflixWatchlist){
+    // one-time pickup of anything saved by the earlier "shared list" version
+    try{
+      const legacy=await Promise.race([
+        window.weflixWatchlist.getAll(user),
+        new Promise(resolve=>setTimeout(()=>resolve({}),6000))
+      ]);
+      let added=false;
+      Object.keys(legacy||{}).forEach(key=>{
+        if(!hasOwn(watchlist,key)&&!syncMeta.maps.watchlist[key]){ watchlist[key]=legacy[key]; added=true; }
+      });
+      if(added){ persistMapLocal("watchlist"); scheduleSyncRender("watchlist"); }
+    }catch{}
+    syncMeta.legacyImported=true;
+    saveSyncMetaNow();
+  }
+  if(token!==syncStartToken) return;
+  syncUser=user;
+  SYNC_MAPS.forEach(name=>{
+    let initial=true;
+    const unsubscribe=cloud.watch(user,name,changes=>{
+      applyRemoteChanges(name,changes,initial);
+      initial=false;
+    });
+    syncUnsubs.push(unsubscribe);
+  });
+}
+function stopCloudSync(){
+  syncStartToken++;
+  flushPendingPushes();
+  syncUnsubs.forEach(unsubscribe=>{ try{ unsubscribe(); }catch{} });
+  syncUnsubs=[];
+  syncUser=null;
+  saveSyncMetaNow();
+}
+
+// ---- Keep what's on screen in step with changes that arrive from another device ----
+function scheduleSyncRender(name){
+  syncRenderPending.add(name);
+  clearTimeout(syncRenderTimer);
+  syncRenderTimer=setTimeout(runSyncRender,250);
+}
+function runSyncRender(){
+  const names=new Set(syncRenderPending);
+  syncRenderPending.clear();
+  const all=names.has("all");
+  const listChanged=all||names.has("watchlist");
+  const likesChanged=all||names.has("likes");
+  const progressChanged=all||names.has("progress");
+  if(listChanged){
+    refreshBookmarkButtons();
+    if(viewKey==="list") loadWatchlistView(search.value.trim());
+  }
+  if((listChanged||likesChanged)&&infoItem) syncInfoButtons(infoItem);
+  if(!homeRows.hidden&&(listChanged||progressChanged)) refreshPersonalRows(progressChanged,listChanged);
+}
+function refreshBookmarkButtons(){
+  document.querySelectorAll(".poster-bookmark-btn[data-key]").forEach(button=>{
+    const inList=hasOwn(watchlist,button.dataset.key);
+    button.classList.toggle("active",inList);
+    button.textContent=inList?"✓":"+";
+    button.setAttribute("aria-label",inList?"Remove from My List":"Add to My List");
+  });
+}
+function replaceHomeRow(id,newRow,afterId){
+  const existing=document.getElementById(id);
+  if(existing){
+    if(newRow) existing.replaceWith(newRow); else existing.remove();
+    return;
+  }
+  if(!newRow) return;
+  const after=afterId&&document.getElementById(afterId);
+  if(after) after.after(newRow); else homeRows.prepend(newRow);
+}
+async function refreshPersonalRows(doContinue,doList){
+  if(homeRowsRendering){ homeRowsNeedRefresh=true; return; }
+  const version=rowsVersion;
+  if(doList){
+    const listItems=Object.values(watchlist).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
+    replaceHomeRow("rowMyList",buildRow("My List",listItems,"rowMyList"),"rowContinue");
+  }
+  if(doContinue){
+    try{
+      const continueItems=await buildContinueWatchingItems();
+      if(version!==rowsVersion||homeRows.hidden||homeRowsRendering) return;
+      replaceHomeRow("rowContinue",buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})),"rowContinue",true),null);
+    }catch{}
+  }
+}
+
 const unavailableOverlay=document.querySelector("#playerUnavailable");
 const retryPlayerBtn=document.querySelector("#retryPlayer");
 const troubleButton=document.querySelector("#troubleButton");
@@ -791,6 +1021,7 @@ function savedSeconds(key){
 function storeProgress(key,row){
   progress[key]=row;
   try { localStorage.setItem(PROGRESS_KEY,JSON.stringify(progress)); } catch {}
+  markSynced("progress",key);
 }
 function episodeProgressKey(episode){
   if(episode.anilistId&&Number.isInteger(episode.anilistEpisode)) return "anime:"+episode.anilistId+":ep"+episode.anilistEpisode;
@@ -825,24 +1056,27 @@ function watchlistKey(item){
 function isInWatchlist(item){ return Boolean(watchlist[watchlistKey(item)]); }
 function toggleWatchlist(item){
   const key=watchlistKey(item);
-  const user=loggedInUser();
   if(watchlist[key]){
     delete watchlist[key];
-    if(user) withWatchlist(wl=>{ if(wl) wl.remove(user,key).catch(()=>{}); });
   }else{
-    watchlist[key]={...item,addedAt:Date.now()};
+    const {_resume,resumeSelection,...clean}=item;
+    watchlist[key]={...clean,addedAt:Date.now()};
     logActivity("watchlist_add",item.title||item.name);
-    if(user) withWatchlist(wl=>{ if(wl) wl.upsert(user,key,watchlist[key]).catch(()=>{}); });
   }
   try { localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); } catch {}
+  markSynced("watchlist",key);
 }
 
 function isLiked(item){ return Boolean(likes[watchlistKey(item)]); }
 function toggleLike(item){
   const key=watchlistKey(item);
   if(likes[key]) delete likes[key];
-  else likes[key]={...item,likedAt:Date.now()};
+  else{
+    const {_resume,resumeSelection,...clean}=item;
+    likes[key]={...clean,likedAt:Date.now()};
+  }
   try { localStorage.setItem(LIKES_KEY,JSON.stringify(likes)); } catch {}
+  markSynced("likes",key);
 }
 
 function pickDisplayGenre(result,type){
@@ -875,15 +1109,18 @@ function toItem(result,typeOverride){
 
 function clearContinueWatchingProgress(item){
   const prefix=item.type==="Movie"?"movie:"+item.tmdbId:item.type==="TV"?"tv:"+item.tmdbId:"anime:"+item.anilistId;
-  let changed=false;
+  const removed=[];
   Object.keys(progress).forEach(key=>{
     if(key===prefix+":play"||key===prefix+":last"||key.startsWith(prefix+":s")||key.startsWith(prefix+":ep")){
       delete progress[key];
-      changed=true;
+      removed.push(key);
     }
   });
-  if(changed){ try{ localStorage.setItem(PROGRESS_KEY,JSON.stringify(progress)); }catch{} }
-  return changed;
+  if(removed.length){
+    try{ localStorage.setItem(PROGRESS_KEY,JSON.stringify(progress)); }catch{}
+    removed.forEach(key=>markSynced("progress",key));
+  }
+  return removed.length>0;
 }
 
 function makeCard(item,showBadge=false,removable=false){
@@ -898,6 +1135,7 @@ function makeCard(item,showBadge=false,removable=false){
   playBtn.setAttribute("aria-label","Play "+item.title);
   playBtn.addEventListener("click",event=>{event.stopPropagation();openPlayer(item)});
   const bookmarkBtn=document.createElement("button"); bookmarkBtn.type="button"; bookmarkBtn.className="poster-bookmark-btn";
+  bookmarkBtn.dataset.key=watchlistKey(item);
   const inList=isInWatchlist(item);
   if(inList) bookmarkBtn.classList.add("active");
   bookmarkBtn.textContent=inList?"✓":"+";
@@ -1258,10 +1496,12 @@ function buildRow(titleText,items,id,removable=false){
 async function renderHomeRows(active){
   const version=++rowsVersion;
   if(!active){
+    homeRowsRendering=false;
     homeRows.hidden=true;
     homeRows.replaceChildren();
     return;
   }
+  homeRowsRendering=true;
   homeRows.hidden=false;
   const placeholder=document.createElement("section"); placeholder.className="content-row";
   const placeholderStrip=document.createElement("div"); placeholderStrip.className="content-row-strip";
@@ -1274,12 +1514,12 @@ async function renderHomeRows(active){
   try{
     const continueItems=await buildContinueWatchingItems();
     if(version!==rowsVersion) return;
-    const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})),null,true);
+    const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})),"rowContinue",true);
     if(row) sections.push(row);
   }catch{}
 
   const listItems=Object.values(watchlist).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
-  const listRow=buildRow("My List",listItems);
+  const listRow=buildRow("My List",listItems,"rowMyList");
   if(listRow) sections.push(listRow);
 
   try{
@@ -1302,6 +1542,8 @@ async function renderHomeRows(active){
 
   if(version!==rowsVersion) return;
   homeRows.replaceChildren(...sections);
+  homeRowsRendering=false;
+  if(homeRowsNeedRefresh){ homeRowsNeedRefresh=false; refreshPersonalRows(true,true); }
 }
 
 function fillOptions(select,options){
@@ -1777,6 +2019,7 @@ function openPlayer(item,selection={}){
 }
 function closePlayer(){
   if(!modal.classList.contains("open")) return;
+  flushPendingPushes();
   hideUnavailable();
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
