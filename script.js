@@ -126,9 +126,11 @@ loadPasswordOverrides();
     document.body.classList.remove("auth-locked");
     const user=currentUser();
     if(profileName&&user) profileName.textContent=user;
+    setTimeout(()=>renderNavAvatar(),0);
   }
   function forceLogout(message){
     stopCloudSync();
+    if(room) leaveRoom();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
     if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
     if(gate) gate.classList.remove("is-hidden");
@@ -241,6 +243,7 @@ loadPasswordOverrides();
     if(settingsMessage) settingsMessage.hidden=true;
     if(changePasswordForm) changePasswordForm.reset();
     if(settingsModal) settingsModal.classList.remove("is-hidden");
+    onSettingsOpened(user);
   }
   function closeSettings(){
     if(settingsModal) settingsModal.classList.add("is-hidden");
@@ -920,6 +923,14 @@ async function startCloudSync(user){
   }
   if(token!==syncStartToken) return;
   syncUser=user;
+  syncUnsubs.push(cloud.watchProfile(user,data=>{
+    applyProfile(user,data);
+  }));
+  if(pendingRoomCode){
+    const code=pendingRoomCode;
+    pendingRoomCode=null;
+    setTimeout(()=>joinRoom(code),300);
+  }
   SYNC_MAPS.forEach(name=>{
     let initial=true;
     const unsubscribe=cloud.watch(user,name,changes=>{
@@ -1525,6 +1536,12 @@ async function renderHomeRows(active){
   if(listRow) sections.push(listRow);
 
   try{
+    const becauseRows=await buildBecauseYouWatchedRows(view.type,2);
+    if(version!==rowsVersion) return;
+    sections.push(...becauseRows);
+  }catch{}
+
+  try{
     const trendingRaw=view.source==="anilist"?await fetchAnimeRow({sort:["TRENDING_DESC"]}):await fetchTmdbRow("trending/"+view.apiType+"/week",{});
     if(version!==rowsVersion) return;
     const trendingRow=buildRow("Trending Now",trendingRaw.map(result=>toItem(result,view.type)));
@@ -1804,6 +1821,7 @@ function activateAnimeSeason(season,updatePlayer=true){
     frame.src=anthraUrl(season,{episodeNumber:playingEpisode});
     hideUnavailable();
     armLoadingSpinner();
+    roomAfterLocalNav();
   }
   renderEpisodeList();
 }
@@ -1817,6 +1835,7 @@ function switchEpisode(episodeNumber,seasonNumber=selectedSeason){
   hideUnavailable();
   armLoadingSpinner();
   renderEpisodeList();
+  roomAfterLocalNav();
 }
 
 function attemptAutoplayNext(){
@@ -2018,10 +2037,12 @@ function openPlayer(item,selection={}){
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
   document.querySelector("#closePlayer").focus();
   loadMoreLikeThis(item);
+  roomAfterLocalNav();
 }
 function closePlayer(){
   if(!modal.classList.contains("open")) return;
   flushPendingPushes();
+  if(room) leaveRoom();
   hideUnavailable();
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
@@ -2058,11 +2079,13 @@ window.addEventListener("message",event=>{
         loadTvEpisodes(activeItem.tmdbId,selectedSeason,++episodeRequestVersion);
       }else renderEpisodeList();
     }
+    roomAfterLocalNav();
     return;
   }
   if(message.type==="state"){
     hideUnavailable();
     hideLoadingSpinner();
+    roomReportState(message);
     const episode=currentEpisode&&currentEpisode.titleId===message.titleId&&currentEpisode.episodeId===message.episodeId?currentEpisode:message;
     const key=episodeProgressKey(episode);
     const previous=progress[key]||{};
@@ -2129,10 +2152,751 @@ retryPlayerBtn.addEventListener("click",()=>{
 });
 troubleButton.addEventListener("click",showUnavailable);
 document.querySelector("#closePlayer").addEventListener("click",closePlayer);
-modal.addEventListener("click",event=>{if(event.target===modal)closePlayer();});
+modal.addEventListener("click",event=>{if(event.target===modal&&!room)closePlayer();});
 document.addEventListener("keydown",event=>{if(event.key==="Escape")closePlayer();});
 window.addEventListener("popstate",()=>location.reload());
 document.querySelector("#year").textContent=new Date().getFullYear();
 if(viewKey==="list") loadWatchlistView(searchQuery);
 else if(searchQuery) loadUnifiedSearch(searchQuery);
 else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear,season:requestedSeason});
+
+// =====================================================================
+// Profile pictures — picked from avatars built into the site: anime characters (AniList),
+// show & movie posters (TMDB) and a set of original "classic" avatars. Saved per account
+// in Firebase (users/{username}/profile/main) so it follows you to every device.
+// =====================================================================
+const AVATAR_CACHE_PREFIX="weflix.avatar.v1.";
+const CLASSIC_AVATARS=[
+  {bg:"linear-gradient(135deg,#e50914,#6d0409)",emoji:"🍿"},
+  {bg:"linear-gradient(135deg,#ff8a00,#e52e71)",emoji:"🎬"},
+  {bg:"linear-gradient(135deg,#7f5af0,#2cb67d)",emoji:"👾"},
+  {bg:"linear-gradient(135deg,#00c6ff,#0072ff)",emoji:"🌊"},
+  {bg:"linear-gradient(135deg,#f7971e,#ffd200)",emoji:"⚡"},
+  {bg:"linear-gradient(135deg,#ee0979,#ff6a00)",emoji:"🔥"},
+  {bg:"linear-gradient(135deg,#56ab2f,#a8e063)",emoji:"🐸"},
+  {bg:"linear-gradient(135deg,#ff9a9e,#fad0c4)",emoji:"🌸"},
+  {bg:"linear-gradient(135deg,#141e30,#243b55)",emoji:"🌙"},
+  {bg:"linear-gradient(135deg,#c471f5,#fa71cd)",emoji:"🦄"},
+  {bg:"linear-gradient(135deg,#f12711,#f5af19)",emoji:"🦊"},
+  {bg:"linear-gradient(135deg,#434343,#111111)",emoji:"🐼"},
+  {bg:"linear-gradient(135deg,#1d976c,#93f9b9)",emoji:"🐉"},
+  {bg:"linear-gradient(135deg,#4568dc,#b06ab3)",emoji:"🚀"},
+  {bg:"linear-gradient(135deg,#e96443,#904e95)",emoji:"🍜"},
+  {bg:"linear-gradient(135deg,#00b09b,#96c93d)",emoji:"🎮"},
+  {bg:"linear-gradient(135deg,#536976,#292e49)",emoji:"🗡️"},
+  {bg:"linear-gradient(135deg,#ffafbd,#ffc3a0)",emoji:"🐱"}
+];
+let currentAvatar=null;
+let currentAvatarUser=null;
+let avatarSource="anime";
+let avatarSearchTimer=null;
+let avatarLoadToken=0;
+
+function cachedAvatar(user){
+  try{ return JSON.parse(localStorage.getItem(AVATAR_CACHE_PREFIX+user)||"null"); }catch{ return null; }
+}
+function cacheAvatar(user,avatar){
+  try{ localStorage.setItem(AVATAR_CACHE_PREFIX+user,JSON.stringify(avatar||null)); }catch{}
+}
+function isSafeImageUrl(url){
+  return typeof url==="string"&&/^https:\/\/(s4\.anilist\.co|image\.tmdb\.org)\//.test(url);
+}
+function avatarFor(user){
+  if(user&&user===currentAvatarUser) return currentAvatar;
+  return user?cachedAvatar(user):null;
+}
+function renderAvatarInto(el,avatar,user){
+  if(!el) return;
+  el.replaceChildren();
+  el.style.background="";
+  el.classList.add("avatar");
+  el.classList.remove("avatar-has-img");
+  if(avatar&&avatar.kind==="img"&&isSafeImageUrl(avatar.url)){
+    const img=document.createElement("img");
+    img.src=avatar.url; img.alt=""; img.loading="lazy"; img.referrerPolicy="no-referrer";
+    img.onerror=()=>renderAvatarInto(el,null,user);
+    el.classList.add("avatar-has-img");
+    el.append(img);
+    return;
+  }
+  const classic=avatar&&avatar.kind==="classic"&&CLASSIC_AVATARS[avatar.id];
+  if(classic){ el.style.background=classic.bg; el.textContent=classic.emoji; return; }
+  el.style.background="linear-gradient(135deg,#3b3e4b,#1b1d25)";
+  el.textContent=(user||"?").charAt(0).toUpperCase();
+}
+function renderNavAvatar(){
+  const user=loggedInUser();
+  if(!user) return;
+  const avatar=avatarFor(user);
+  renderAvatarInto(document.querySelector("#navAvatar"),avatar,user);
+  renderAvatarInto(document.querySelector("#settingsAvatar"),avatar,user);
+}
+function applyProfile(user,data){
+  if(user!==loggedInUser()) return;
+  const avatar=(data&&data.avatar)||null;
+  currentAvatar=avatar;
+  currentAvatarUser=user;
+  cacheAvatar(user,avatar);
+  renderNavAvatar();
+  markSelectedAvatar();
+  if(room) roomPublishAvatar();
+}
+function saveAvatar(avatar){
+  const user=loggedInUser();
+  if(!user) return;
+  currentAvatar=avatar;
+  currentAvatarUser=user;
+  cacheAvatar(user,avatar);
+  renderNavAvatar();
+  markSelectedAvatar();
+  if(room) roomPublishAvatar();
+  const status=document.querySelector("#avatarStatus");
+  const cloud=window.weflixCloud;
+  if(!cloud){ status.textContent="Saved on this device — couldn't reach the server to sync it."; return; }
+  status.textContent="Saving…";
+  cloud.setProfile(user,{avatar,updatedAt:Date.now()})
+    .then(()=>{ status.textContent="Profile picture updated."; })
+    .catch(()=>{ status.textContent="Couldn't save — check your connection and try again."; });
+}
+function onSettingsOpened(){
+  renderNavAvatar();
+  document.querySelector("#avatarStatus").textContent="";
+  setAvatarSource(avatarSource);
+}
+document.querySelectorAll("[data-settings-tab]").forEach(tab=>tab.addEventListener("click",()=>{
+  const name=tab.dataset.settingsTab;
+  document.querySelectorAll("[data-settings-tab]").forEach(other=>other.classList.toggle("is-active",other===tab));
+  document.querySelectorAll("[data-settings-pane]").forEach(pane=>{ pane.hidden=pane.dataset.settingsPane!==name; });
+}));
+document.querySelectorAll("[data-avatar-source]").forEach(button=>button.addEventListener("click",()=>setAvatarSource(button.dataset.avatarSource)));
+const avatarSearchInput=document.querySelector("#avatarSearch");
+avatarSearchInput.addEventListener("input",()=>{
+  clearTimeout(avatarSearchTimer);
+  avatarSearchTimer=setTimeout(()=>loadAvatarOptions(avatarSearchInput.value.trim()),350);
+});
+function setAvatarSource(source){
+  avatarSource=source;
+  document.querySelectorAll("[data-avatar-source]").forEach(button=>button.classList.toggle("is-active",button.dataset.avatarSource===source));
+  avatarSearchInput.hidden=source==="classic";
+  avatarSearchInput.value="";
+  avatarSearchInput.placeholder=source==="anime"?"Search anime characters…":"Search shows & movies…";
+  loadAvatarOptions("");
+}
+async function loadAvatarOptions(query){
+  const token=++avatarLoadToken;
+  const grid=document.querySelector("#avatarGrid");
+  const status=document.querySelector("#avatarStatus");
+  if(avatarSource==="classic"){
+    renderAvatarGroups([{heading:"",options:CLASSIC_AVATARS.map((_,index)=>({avatar:{kind:"classic",id:index},label:""}))}]);
+    return;
+  }
+  grid.replaceChildren(...Array.from({length:12},()=>{
+    const skeleton=document.createElement("div");
+    skeleton.className="avatar-option-skeleton";
+    return skeleton;
+  }));
+  try{
+    const groups=avatarSource==="anime"?await fetchAnimeAvatarGroups(query):await fetchShowAvatarGroups(query);
+    if(token!==avatarLoadToken) return;
+    renderAvatarGroups(groups);
+    if(!groups.some(group=>group.options.length)) status.textContent=query?"Nothing found for “"+query+"”.":"Couldn't load pictures right now.";
+  }catch{
+    if(token!==avatarLoadToken) return;
+    grid.replaceChildren();
+    status.textContent="Couldn't load pictures right now — try again in a moment.";
+  }
+}
+function renderAvatarGroups(groups){
+  const grid=document.querySelector("#avatarGrid");
+  const nodes=[];
+  const seen=new Set();
+  groups.forEach(group=>{
+    const options=group.options.filter(option=>{
+      const key=JSON.stringify(option.avatar);
+      if(seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if(!options.length) return;
+    if(group.heading){
+      const heading=document.createElement("p");
+      heading.className="avatar-group-title";
+      heading.textContent=group.heading;
+      nodes.push(heading);
+    }
+    options.forEach(option=>nodes.push(makeAvatarOption(option)));
+  });
+  grid.replaceChildren(...nodes);
+  grid.scrollTop=0;
+  markSelectedAvatar();
+}
+function makeAvatarOption({avatar,label}){
+  const button=document.createElement("button");
+  button.type="button";
+  button.className="avatar-option";
+  button.dataset.avatar=JSON.stringify(avatar);
+  button.title=label||"Avatar";
+  button.setAttribute("aria-label","Use "+(label||"this picture")+" as your profile picture");
+  const picture=document.createElement("span");
+  renderAvatarInto(picture,avatar,loggedInUser());
+  picture.classList.add("avatar-md");
+  button.append(picture);
+  if(label){
+    const caption=document.createElement("span");
+    caption.className="avatar-option-label";
+    caption.textContent=label;
+    button.append(caption);
+  }
+  button.addEventListener("click",()=>saveAvatar(avatar));
+  return button;
+}
+function markSelectedAvatar(){
+  const key=JSON.stringify(currentAvatar||null);
+  document.querySelectorAll(".avatar-option").forEach(button=>button.classList.toggle("is-selected",button.dataset.avatar===key));
+}
+const ANILIST_DEFAULT_IMAGE=/\/default\.(jpg|png)$/i;
+function characterOptions(characters){
+  return (characters||[])
+    .filter(character=>character&&character.image&&isSafeImageUrl(character.image.large)&&!ANILIST_DEFAULT_IMAGE.test(character.image.large))
+    .map(character=>({avatar:{kind:"img",url:character.image.large},label:(character.name&&character.name.full)||"Character"}));
+}
+async function fetchAnimeAvatarGroups(query){
+  const fields="id name{full} image{large}";
+  if(query){
+    const payload=await anilistFetch(`query($s:String){Page(perPage:36){characters(search:$s,sort:[FAVOURITES_DESC]){${fields}}}}`,{s:query.slice(0,60)});
+    return [{heading:"Results",options:characterOptions(payload.data&&payload.data.Page&&payload.data.Page.characters)}];
+  }
+  const groups=[];
+  const watchedIds=recentlyWatchedIds("Anime").slice(0,4).map(Number);
+  if(watchedIds.length){
+    try{
+      const payload=await anilistFetch(`query($ids:[Int]){Page(perPage:4){media(id_in:$ids,type:ANIME){id title{english romaji} characters(sort:[ROLE,FAVOURITES_DESC],perPage:8){nodes{${fields}}}}}}`,{ids:watchedIds});
+      const media=(payload.data&&payload.data.Page&&payload.data.Page.media)||[];
+      media.sort((a,b)=>watchedIds.indexOf(a.id)-watchedIds.indexOf(b.id));
+      media.forEach(entry=>{
+        const title=(entry.title&&(entry.title.english||entry.title.romaji))||"your anime";
+        groups.push({heading:"From "+title,options:characterOptions(entry.characters&&entry.characters.nodes)});
+      });
+    }catch{}
+  }
+  const payload=await anilistFetch(`query{Page(perPage:42){characters(sort:[FAVOURITES_DESC]){${fields}}}}`,{});
+  groups.push({heading:"Popular characters",options:characterOptions(payload.data&&payload.data.Page&&payload.data.Page.characters)});
+  return groups;
+}
+function posterOptions(results){
+  return mapTmdbResults(results)
+    .filter(result=>result.poster_path)
+    .map(result=>({avatar:{kind:"img",url:"https://image.tmdb.org/t/p/w185"+result.poster_path},label:result.title}));
+}
+async function fetchShowAvatarGroups(query){
+  if(query){
+    const payload=await tmdbFetch("search/multi",{query:query.slice(0,80),include_adult:"false"});
+    const results=(payload.results||[]).filter(result=>result.media_type==="movie"||result.media_type==="tv");
+    return [{heading:"Results",options:posterOptions(results)}];
+  }
+  const groups=[];
+  const mine=Object.values(watchlist)
+    .filter(item=>item.type!=="Anime"&&typeof item.image==="string"&&item.image.startsWith("https://image.tmdb.org/"))
+    .map(item=>({avatar:{kind:"img",url:item.image.replace("/w500/","/w185/")},label:item.title}));
+  if(mine.length) groups.push({heading:"From My List",options:mine.slice(0,12)});
+  const [shows,movies]=await Promise.all([tmdbFetch("trending/tv/week"),tmdbFetch("trending/movie/week")]);
+  groups.push({heading:"Trending shows",options:posterOptions(shows.results).slice(0,18)});
+  groups.push({heading:"Trending movies",options:posterOptions(movies.results).slice(0,18)});
+  return groups;
+}
+
+// =====================================================================
+// "Because you watched X" — recommendation rows seeded from what you've actually watched
+// =====================================================================
+function recentlyWatchedIds(type){
+  const prefix=type==="Movie"?"movie":type==="TV"?"tv":"anime";
+  const latest={};
+  Object.keys(progress).forEach(key=>{
+    const match=key.match(/^(movie|tv|anime):(\d+):(play|s\d+e\d+|ep\d+)$/);
+    if(!match||match[1]!==prefix) return;
+    const ts=Number((progress[key]||{}).ts)||0;
+    if(!(match[2] in latest)||ts>latest[match[2]]) latest[match[2]]=ts;
+  });
+  return Object.keys(latest).sort((a,b)=>latest[b]-latest[a]);
+}
+async function fetchRecommendationsFor(type,id){
+  if(type==="Anime"){
+    const payload=await anilistFetch(`query($id:Int){Media(id:$id,type:ANIME){recommendations(sort:[RATING_DESC],perPage:20){nodes{mediaRecommendation{id title{english romaji} coverImage{large} bannerImage startDate{year} genres episodes isAdult}}}}}`,{id:Number(id)});
+    const nodes=((((payload.data||{}).Media||{}).recommendations||{}).nodes)||[];
+    return mapAnilistResults(nodes.map(node=>node&&node.mediaRecommendation).filter(media=>media&&!media.isAdult));
+  }
+  const payload=await tmdbFetch((type==="Movie"?"movie/":"tv/")+id+"/recommendations");
+  return mapTmdbResults(payload.results);
+}
+const becauseCache={};
+async function buildBecauseYouWatchedRows(type,maxRows){
+  const watched=recentlyWatchedIds(type);
+  const watchedSet=new Set(watched);
+  const rows=[];
+  for(const seedId of watched.slice(0,maxRows+2)){
+    if(rows.length>=maxRows) break;
+    try{
+      const cacheKey=type+":"+seedId;
+      if(!becauseCache[cacheKey]){
+        becauseCache[cacheKey]=Promise.all([fetchItemDetails(type,seedId),fetchRecommendationsFor(type,seedId)])
+          .catch(error=>{ delete becauseCache[cacheKey]; throw error; });
+      }
+      const [seed,recommendations]=await becauseCache[cacheKey];
+      const items=recommendations.filter(result=>!watchedSet.has(String(result.id))).slice(0,16).map(result=>toItem(result,type));
+      if(items.length<4) continue;
+      const row=buildRow("Because you watched "+seed.title,items,"rowBecause"+rows.length);
+      if(row) rows.push(row);
+    }catch{}
+  }
+  return rows;
+}
+
+// =====================================================================
+// Watch together — rooms with a shareable code. Everyone in the room follows the host's
+// title/episode automatically, can see where everyone is, jump to the host's position,
+// start together with a synced 3-2-1, and chat. (The video player itself can't be paused
+// remotely, so pausing/playing is still done by each person — the room shows who paused.)
+// =====================================================================
+const ROOM_STATE_INTERVAL=5000;
+const ROOM_HEARTBEAT=15000;
+const ROOM_ONLINE_WINDOW=40000;
+let room=null;
+let pendingRoomCode=(pageUrl.searchParams.get("room")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
+const watchTogetherBtn=document.querySelector("#watchTogetherBtn");
+const roomPanel=document.querySelector("#roomPanel");
+const roomCodeEl=document.querySelector("#roomCode");
+const roomMembersEl=document.querySelector("#roomMembers");
+const roomMessagesEl=document.querySelector("#roomMessages");
+const roomHintEl=document.querySelector("#roomHint");
+const roomSyncBtn=document.querySelector("#roomSyncBtn");
+const roomCountdownBtn=document.querySelector("#roomCountdownBtn");
+const roomCopyBtn=document.querySelector("#roomCopyBtn");
+const roomCountdownEl=document.querySelector("#roomCountdown");
+const roomCountdownNum=document.querySelector("#roomCountdownNum");
+const roomCountdownText=document.querySelector("#roomCountdownText");
+const joinRoomModal=document.querySelector("#joinRoomModal");
+const joinRoomInput=document.querySelector("#joinRoomCode");
+const joinRoomError=document.querySelector("#joinRoomError");
+
+function waitForRooms(){ return waitForFirebase().then(()=>window.weflixRooms||null); }
+function randomRoomCode(){
+  const chars="ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code="";
+  crypto.getRandomValues(new Uint8Array(6)).forEach(byte=>{ code+=chars[byte%chars.length]; });
+  return code;
+}
+function cleanRoomItem(item){
+  const {_resume,resumeSelection,...rest}=item||{};
+  return rest;
+}
+function currentSelection(){
+  if(!activeItem) return {};
+  if(activeItem.type==="TV") return {seasonNumber:playingSeason,episodeNumber:playingEpisode};
+  if(activeItem.type==="Anime") return {episodeNumber:playingEpisode};
+  return {};
+}
+function roomKeyFor(item,selection){
+  if(!item) return "";
+  const sel=selection||{};
+  return watchlistKey(item)+"|"+(sel.seasonNumber||"")+"|"+(sel.episodeNumber||"");
+}
+function describeSelection(item,selection){
+  if(!item) return "something";
+  const sel=selection||{};
+  if(item.type==="TV") return item.title+" S"+(sel.seasonNumber||1)+" E"+(sel.episodeNumber||1);
+  if(item.type==="Anime") return item.title+" ep "+(sel.episodeNumber||1);
+  return item.title;
+}
+function formatClock(seconds){
+  const total=Math.max(0,Math.floor(seconds||0));
+  const hours=Math.floor(total/3600), minutes=Math.floor(total%3600/60), secs=total%60;
+  return (hours?hours+":"+String(minutes).padStart(2,"0"):String(minutes))+":"+String(secs).padStart(2,"0");
+}
+function estimatedPosition(member){
+  if(!member||typeof member.pos!=="number") return null;
+  const elapsed=member.paused?0:Math.max(0,(Date.now()-(member.ts||Date.now()))/1000);
+  return member.pos+elapsed;
+}
+function memberOnline(member){
+  return Boolean(member)&&!member.leftAt&&Date.now()-(member.seen||0)<ROOM_ONLINE_WINDOW;
+}
+function roomLeader(){
+  if(!room) return null;
+  const host=room.data&&room.members[room.data.host];
+  if(host&&memberOnline(host)) return host;
+  return Object.values(room.members)
+    .filter(member=>memberOnline(member)&&member.user!==room.user&&typeof member.pos==="number")
+    .sort((a,b)=>(b.ts||0)-(a.ts||0))[0]||null;
+}
+function showRoomHint(text,duration=7000){
+  if(!room) return;
+  roomHintEl.textContent=text;
+  room.hintLockUntil=Date.now()+duration;
+}
+function addRoomSystemLine(text){
+  if(!room) return;
+  room.systemLines.push({system:true,text,ts:Date.now()});
+  renderRoomMessages();
+}
+
+async function createRoom(){
+  const user=loggedInUser();
+  if(!user||!activeItem) return;
+  watchTogetherBtn.disabled=true;
+  try{
+    const rooms=await waitForRooms();
+    if(!rooms) throw new Error("offline");
+    let code=randomRoomCode();
+    for(let attempt=0;attempt<4&&(await rooms.get(code));attempt++) code=randomRoomCode();
+    const now=Date.now();
+    await rooms.create(code,{code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection:currentSelection(),countdownAt:0,countdownPos:0,countdownBy:""});
+    await enterRoom(code,true);
+    addRoomSystemLine("Room created. Copy the invite link and send it to whoever you're watching with.");
+  }catch{
+    watchTogetherBtn.textContent="Couldn't start a room — try again";
+    setTimeout(()=>{ if(!room) watchTogetherBtn.textContent="👥 Watch together"; },3500);
+  }finally{
+    watchTogetherBtn.disabled=false;
+  }
+}
+async function joinRoom(rawCode){
+  const code=String(rawCode||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
+  const fail=message=>{ openJoinRoomModal(code,message); };
+  if(code.length!==6) return fail("Room codes are 6 letters/numbers.");
+  if(!loggedInUser()){ pendingRoomCode=code; return; }
+  const rooms=await waitForRooms();
+  if(!rooms) return fail("Couldn't reach the server — try again in a moment.");
+  let data;
+  try{ data=await rooms.get(code); }catch{ return fail("Couldn't reach the server — try again in a moment."); }
+  if(!data) return fail("No room with that code — double-check it.");
+  closeJoinRoomModal();
+  if(room&&room.code===code){ roomPanel.scrollIntoView({behavior:"smooth",block:"start"}); return; }
+  if(room) await leaveRoom();
+  openPlayer(data.item,data.selection||{});
+  await enterRoom(code,data.host===loggedInUser());
+  if(room) room.autoSyncOnJoin=true;
+}
+async function enterRoom(code,isHost){
+  const rooms=window.weflixRooms;
+  const user=loggedInUser();
+  const key=roomKeyFor(activeItem,currentSelection());
+  room={
+    code,user,isHost:Boolean(isHost),data:null,members:{},messages:[],systemLines:[],unsubs:[],
+    myKey:key,announcedKey:isHost?key:"",followKey:"",myState:null,lastStateWrite:0,lastPaused:null,
+    handledCountdown:Date.now(),autoSyncOnJoin:false,pendingFollowSync:false,firstMembers:true,
+    hintLockUntil:0,heartbeat:null,ticker:null,countdownTimer:null
+  };
+  showRoomPanel(code);
+  const now=Date.now();
+  await rooms.setMember(code,user,{user,avatar:avatarFor(user)||null,joinedAt:now,seen:now,leftAt:null,pos:null,paused:true,ts:now,key}).catch(()=>{});
+  if(!room||room.code!==code) return;
+  room.unsubs.push(rooms.watchRoom(code,onRoomData));
+  room.unsubs.push(rooms.watchMembers(code,onRoomMembers));
+  room.unsubs.push(rooms.watchMessages(code,messages=>{ if(room){ room.messages=messages; renderRoomMessages(); } }));
+  room.heartbeat=setInterval(()=>{
+    if(room) rooms.setMember(room.code,room.user,{seen:Date.now(),leftAt:null}).catch(()=>{});
+  },ROOM_HEARTBEAT);
+  room.ticker=setInterval(renderRoomMembers,1000);
+}
+async function leaveRoom(){
+  if(!room) return;
+  const left=room;
+  room=null;
+  left.unsubs.forEach(unsubscribe=>{ try{ unsubscribe(); }catch{} });
+  clearInterval(left.heartbeat);
+  clearInterval(left.ticker);
+  clearInterval(left.countdownTimer);
+  hideRoomPanel();
+  if(window.weflixRooms){
+    try{ await window.weflixRooms.setMember(left.code,left.user,{leftAt:Date.now(),seen:Date.now()}); }catch{}
+  }
+}
+window.addEventListener("pagehide",()=>{
+  if(room&&window.weflixRooms) window.weflixRooms.setMember(room.code,room.user,{leftAt:Date.now()}).catch(()=>{});
+});
+
+function onRoomData(data){
+  if(!room) return;
+  if(!data){ addRoomSystemLine("This room no longer exists."); return; }
+  room.data=data;
+  room.isHost=data.host===room.user;
+  updateRoomRoleUi();
+  // follow the host to whatever they're watching
+  const hostKey=roomKeyFor(data.item,data.selection);
+  if(!room.isHost&&hostKey&&hostKey!==roomKeyFor(activeItem,currentSelection())&&hostKey!==room.followKey){
+    room.followKey=hostKey;
+    addRoomSystemLine("Following "+data.host+" to "+describeSelection(data.item,data.selection)+".");
+    openPlayer(data.item,data.selection||{});
+    room.pendingFollowSync=true;
+  }
+  if(data.countdownAt&&data.countdownAt>room.handledCountdown&&data.countdownAt>Date.now()-1500){
+    room.handledCountdown=data.countdownAt;
+    runCountdown(data.countdownAt,Number(data.countdownPos)||0,data.countdownBy||"Someone");
+  }
+}
+function onRoomMembers(members){
+  if(!room) return;
+  const before=room.members;
+  room.members=members;
+  Object.values(members).forEach(member=>{
+    if(member.user===room.user) return;
+    const previous=before[member.user];
+    if(!room.firstMembers){
+      if(memberOnline(member)&&(!previous||previous.leftAt)) addRoomSystemLine(member.user+" joined the room.");
+      if(previous&&!previous.leftAt&&member.leftAt) addRoomSystemLine(member.user+" left the room.");
+      if(previous&&typeof previous.pos==="number"&&typeof member.pos==="number"&&previous.paused!==member.paused&&!member.leftAt){
+        addRoomSystemLine((member.paused?"⏸ "+member.user+" paused at ":"▶ "+member.user+" pressed play at ")+formatClock(member.pos)+".");
+      }
+    }
+  });
+  room.firstMembers=false;
+  // if the host has gone, the longest-standing person still here takes over
+  if(room.data&&!memberOnline(members[room.data.host])){
+    const successor=Object.values(members).filter(memberOnline).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0))[0];
+    if(successor&&successor.user===room.user&&window.weflixRooms){
+      window.weflixRooms.update(room.code,{host:room.user,item:cleanRoomItem(activeItem),selection:currentSelection(),updatedAt:Date.now()}).catch(()=>{});
+      room.announcedKey=roomKeyFor(activeItem,currentSelection());
+      addRoomSystemLine("The host left, so you're the host now.");
+    }
+  }
+  if(room.autoSyncOnJoin||room.pendingFollowSync){
+    const leader=roomLeader();
+    if(leader&&leader.user!==room.user&&leader.key===roomKeyFor(activeItem,currentSelection())&&typeof leader.pos==="number"){
+      room.autoSyncOnJoin=false;
+      room.pendingFollowSync=false;
+      const target=estimatedPosition(leader);
+      if(target>5) syncToLeader(true);
+    }
+  }
+  renderRoomMembers();
+}
+
+// called whenever this device starts a title or changes episode
+function roomAfterLocalNav(){
+  if(!room||!activeItem||!window.weflixRooms) return;
+  const key=roomKeyFor(activeItem,currentSelection());
+  if(key===room.myKey) return;
+  room.myKey=key;
+  room.lastPaused=null;
+  room.myState=null;
+  const now=Date.now();
+  window.weflixRooms.setMember(room.code,room.user,{key,seen:now,pos:null,paused:true,ts:now,leftAt:null}).catch(()=>{});
+  if(room.isHost&&key!==room.announcedKey){
+    room.announcedKey=key;
+    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),updatedAt:now}).catch(()=>{});
+    addRoomSystemLine("Everyone's switching to "+describeSelection(activeItem,currentSelection())+".");
+  }
+}
+// called for every position update the player sends
+function roomReportState(message){
+  if(!room||!window.weflixRooms) return;
+  const pos=Math.max(0,Number(message.currentTime)||0);
+  const paused=Boolean(message.paused);
+  const now=Date.now();
+  room.myState={pos,paused,ts:now};
+  const pausedChanged=room.lastPaused!==null&&paused!==room.lastPaused;
+  room.lastPaused=paused;
+  if(!pausedChanged&&now-room.lastStateWrite<ROOM_STATE_INTERVAL) return;
+  room.lastStateWrite=now;
+  window.weflixRooms.setMember(room.code,room.user,{pos,paused,ts:now,seen:now,leftAt:null,key:roomKeyFor(activeItem,currentSelection())}).catch(()=>{});
+}
+function roomPublishAvatar(){
+  if(room&&window.weflixRooms) window.weflixRooms.setMember(room.code,room.user,{avatar:avatarFor(room.user)||null}).catch(()=>{});
+}
+function reloadPlayerAt(seconds){
+  if(!activeItem) return;
+  const url=new URL(anthraUrl(activeItem,currentSelection()));
+  if(seconds>1) url.searchParams.set("t",String(Math.floor(seconds))); else url.searchParams.delete("t");
+  currentEpisode=null;
+  frame.src=url.toString();
+  hideUnavailable();
+  armLoadingSpinner();
+}
+function syncToLeader(auto){
+  if(!room) return;
+  const leader=roomLeader();
+  if(!leader||leader.user===room.user){ showRoomHint("There's nobody to sync to yet."); return; }
+  if(leader.key&&leader.key!==roomKeyFor(activeItem,currentSelection())&&room.data&&leader.user===room.data.host){
+    openPlayer(room.data.item,room.data.selection||{});
+    room.pendingFollowSync=true;
+    showRoomHint("Switching to what "+leader.user+" is watching…");
+    return;
+  }
+  const target=estimatedPosition(leader);
+  if(target==null){ showRoomHint(leader.user+" hasn't started playing yet."); return; }
+  const jumpTo=Math.max(0,target+(leader.paused?0:3));
+  reloadPlayerAt(jumpTo);
+  showRoomHint((auto?"Caught up with ":"Synced to ")+leader.user+" at "+formatClock(jumpTo)+(leader.paused?" — they're paused right now.":" — press play if it doesn't start by itself."),9000);
+}
+function startRoomCountdown(){
+  if(!room||!window.weflixRooms) return;
+  const leader=roomLeader();
+  const reference=leader&&leader.user!==room.user?estimatedPosition(leader):(room.myState?room.myState.pos:0);
+  const pos=Math.max(0,Math.floor(reference||0));
+  roomCountdownBtn.disabled=true;
+  setTimeout(()=>{ roomCountdownBtn.disabled=false; },5000);
+  window.weflixRooms.update(room.code,{countdownAt:Date.now()+4500,countdownPos:pos,countdownBy:room.user,updatedAt:Date.now()})
+    .catch(()=>showRoomHint("Couldn't start the countdown — check your connection."));
+}
+function runCountdown(at,pos,by){
+  if(!room) return;
+  addRoomSystemLine(by+" started a countdown"+(pos>1?" from "+formatClock(pos):"")+".");
+  reloadPlayerAt(pos);
+  roomCountdownEl.hidden=false;
+  roomCountdownText.textContent="Get ready…";
+  clearInterval(room.countdownTimer);
+  const tick=()=>{
+    if(!room){ roomCountdownEl.hidden=true; return; }
+    const left=Math.ceil((at-Date.now())/1000);
+    if(left>0){
+      roomCountdownNum.textContent=left<=3?String(left):"";
+      roomCountdownText.textContent=left<=3?"Starting together…":"Get ready…";
+      return;
+    }
+    clearInterval(room.countdownTimer);
+    roomCountdownNum.textContent="▶";
+    roomCountdownText.textContent="Press play now!";
+    setTimeout(()=>{ roomCountdownEl.hidden=true; },2600);
+  };
+  tick();
+  room.countdownTimer=setInterval(tick,200);
+}
+
+function showRoomPanel(code){
+  roomPanel.hidden=false;
+  roomCodeEl.textContent=code;
+  roomMembersEl.replaceChildren();
+  roomMessagesEl.replaceChildren();
+  roomHintEl.textContent="";
+  watchTogetherBtn.textContent="👥 Room "+code;
+  watchTogetherBtn.classList.add("is-active");
+}
+function hideRoomPanel(){
+  roomPanel.hidden=true;
+  roomCountdownEl.hidden=true;
+  watchTogetherBtn.textContent="👥 Watch together";
+  watchTogetherBtn.classList.remove("is-active");
+}
+function updateRoomRoleUi(){
+  if(!room||!room.data) return;
+  roomSyncBtn.hidden=room.isHost;
+  roomSyncBtn.textContent="⟲ Sync to "+room.data.host;
+}
+function renderRoomMembers(){
+  if(!room) return;
+  const hostName=room.data&&room.data.host;
+  const hostKey=room.data?roomKeyFor(room.data.item,room.data.selection):"";
+  const myKey=roomKeyFor(activeItem,currentSelection());
+  const myPos=room.myState?estimatedPosition(room.myState):null;
+  const people=Object.values(room.members)
+    .filter(member=>member.user===room.user||memberOnline(member))
+    .sort((a,b)=>(a.user===hostName?-1:b.user===hostName?1:(a.joinedAt||0)-(b.joinedAt||0)));
+  let driftHint="";
+  const nodes=people.map(member=>{
+    const isMe=member.user===room.user;
+    const chip=document.createElement("div");
+    chip.className="room-member"+(isMe?" is-me":"");
+    const picture=document.createElement("span");
+    picture.classList.add("avatar-sm");
+    renderAvatarInto(picture,isMe?avatarFor(member.user):member.avatar,member.user);
+    const text=document.createElement("div");
+    text.className="room-member-text";
+    const name=document.createElement("strong");
+    name.textContent=member.user+(isMe?" (you)":"")+(member.user===hostName?" 👑":"");
+    const status=document.createElement("small");
+    const state=isMe&&room.myState?{...member,...room.myState,key:myKey}:member;
+    const position=estimatedPosition(state);
+    if(state.key&&hostKey&&state.key!==hostKey) status.textContent="watching something else";
+    else if(position==null) status.textContent="not started yet";
+    else{
+      status.textContent=(state.paused?"⏸ ":"▶ ")+formatClock(position);
+      if(!isMe&&myPos!=null&&state.key===myKey){
+        const diff=position-myPos;
+        if(Math.abs(diff)>=3) status.textContent+=" · "+Math.round(Math.abs(diff))+"s "+(diff>0?"ahead":"behind");
+        if(member.user===hostName&&!room.isHost&&!state.paused&&room.myState&&!room.myState.paused&&Math.abs(diff)>8){
+          driftHint="You're "+Math.round(Math.abs(diff))+"s "+(diff>0?"behind ":"ahead of ")+hostName+" — tap “Sync to "+hostName+"” to line up.";
+        }
+      }
+    }
+    text.append(name,status);
+    chip.append(picture,text);
+    return chip;
+  });
+  roomMembersEl.replaceChildren(...nodes);
+  if(Date.now()>=room.hintLockUntil){
+    const others=people.filter(member=>member.user!==room.user);
+    roomHintEl.textContent=driftHint||(others.length?"":"Waiting for someone to join — copy the invite link and send it.");
+  }
+}
+function renderRoomMessages(){
+  if(!room) return;
+  const nearBottom=roomMessagesEl.scrollHeight-roomMessagesEl.scrollTop-roomMessagesEl.clientHeight<50;
+  const entries=[...room.messages,...room.systemLines].sort((a,b)=>(a.ts||0)-(b.ts||0)).slice(-80);
+  const nodes=entries.map(entry=>{
+    const line=document.createElement("div");
+    if(entry.system){
+      line.className="room-message is-system";
+      line.textContent=entry.text;
+      return line;
+    }
+    const isMe=entry.user===room.user;
+    line.className="room-message"+(isMe?" is-me":"");
+    const picture=document.createElement("span");
+    picture.classList.add("avatar-xs");
+    const member=room.members[entry.user];
+    renderAvatarInto(picture,isMe?avatarFor(entry.user):(member&&member.avatar),entry.user);
+    const body=document.createElement("div");
+    body.className="room-message-body";
+    const meta=document.createElement("small");
+    meta.textContent=(isMe?"You":entry.user)+" · "+new Date(entry.ts||Date.now()).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+    const textEl=document.createElement("p");
+    textEl.textContent=String(entry.text||"");
+    body.append(meta,textEl);
+    line.append(picture,body);
+    return line;
+  });
+  roomMessagesEl.replaceChildren(...nodes);
+  if(nearBottom||entries.length<=3) roomMessagesEl.scrollTop=roomMessagesEl.scrollHeight;
+}
+
+watchTogetherBtn.addEventListener("click",()=>{
+  if(room) roomPanel.scrollIntoView({behavior:"smooth",block:"start"});
+  else createRoom();
+});
+document.querySelector("#roomLeaveBtn").addEventListener("click",()=>{ leaveRoom(); });
+roomSyncBtn.addEventListener("click",()=>syncToLeader(false));
+roomCountdownBtn.addEventListener("click",startRoomCountdown);
+roomCopyBtn.addEventListener("click",()=>{
+  if(!room) return;
+  const link=location.origin+location.pathname+"?room="+room.code;
+  const done=()=>{ roomCopyBtn.textContent="Link copied ✓"; setTimeout(()=>{ roomCopyBtn.textContent="Copy invite link"; },2200); };
+  if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done).catch(()=>showRoomHint("Invite link: "+link,20000));
+  else showRoomHint("Invite link: "+link,20000);
+});
+document.querySelector("#roomChatForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  const input=document.querySelector("#roomChatInput");
+  const text=input.value.trim().slice(0,300);
+  if(!room||!text||!window.weflixRooms) return;
+  input.value="";
+  window.weflixRooms.sendMessage(room.code,{user:room.user,text,ts:Date.now()}).catch(()=>addRoomSystemLine("That message didn't send — check your connection."));
+});
+
+function openJoinRoomModal(prefill,error){
+  const dropdown=document.querySelector("#profileDropdown");
+  if(dropdown) dropdown.hidden=true;
+  joinRoomInput.value=prefill||"";
+  joinRoomError.textContent=error||"";
+  joinRoomError.hidden=!error;
+  joinRoomModal.classList.remove("is-hidden");
+  setTimeout(()=>joinRoomInput.focus(),50);
+}
+function closeJoinRoomModal(){ joinRoomModal.classList.add("is-hidden"); }
+document.querySelector("#openJoinRoomBtn").addEventListener("click",()=>openJoinRoomModal(""));
+document.querySelector("#closeJoinRoomBtn").addEventListener("click",closeJoinRoomModal);
+joinRoomInput.addEventListener("input",()=>{ joinRoomInput.value=joinRoomInput.value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6); });
+document.querySelector("#joinRoomForm").addEventListener("submit",event=>{
+  event.preventDefault();
+  joinRoomError.hidden=true;
+  joinRoom(joinRoomInput.value);
+});

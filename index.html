@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261212155634">
+  <link rel="stylesheet" href="style.css?v=20261212161503">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -21,18 +21,50 @@
     </div>
   </div>
 
-  <div id="settingsModal" class="auth-gate is-hidden">
-    <div class="auth-box">
+  <div id="settingsModal" class="auth-gate settings-modal is-hidden">
+    <div class="auth-box settings-box">
       <div class="auth-logo">Account <span>Settings</span></div>
-      <p class="auth-tag" id="settingsUserLabel">Signed in as —</p>
-      <form id="changePasswordForm" autocomplete="off">
-        <input id="currentPass" type="password" placeholder="Current password" autocomplete="current-password" required>
-        <input id="newPass" type="password" placeholder="New password" autocomplete="new-password" required minlength="4">
-        <input id="newPassConfirm" type="password" placeholder="Confirm new password" autocomplete="new-password" required minlength="4">
-        <button type="submit">Save new password</button>
-      </form>
-      <p id="settingsMessage" class="auth-error" hidden></p>
+      <div class="settings-profile-head">
+        <span class="avatar avatar-lg" id="settingsAvatar"></span>
+        <p class="auth-tag" id="settingsUserLabel">Signed in as —</p>
+      </div>
+      <div class="settings-tabs" role="tablist">
+        <button type="button" class="settings-tab is-active" role="tab" data-settings-tab="avatar">Profile picture</button>
+        <button type="button" class="settings-tab" role="tab" data-settings-tab="password">Password</button>
+      </div>
+      <section class="settings-pane" data-settings-pane="avatar">
+        <div class="avatar-sources">
+          <button type="button" class="avatar-source is-active" data-avatar-source="anime">Anime</button>
+          <button type="button" class="avatar-source" data-avatar-source="shows">Shows &amp; Movies</button>
+          <button type="button" class="avatar-source" data-avatar-source="classic">Classic</button>
+        </div>
+        <input id="avatarSearch" class="avatar-search" type="search" placeholder="Search characters…" autocomplete="off">
+        <div class="avatar-grid" id="avatarGrid"></div>
+        <p class="settings-note" id="avatarStatus" aria-live="polite"></p>
+      </section>
+      <section class="settings-pane" data-settings-pane="password" hidden>
+        <form id="changePasswordForm" autocomplete="off">
+          <input id="currentPass" type="password" placeholder="Current password" autocomplete="current-password" required>
+          <input id="newPass" type="password" placeholder="New password" autocomplete="new-password" required minlength="4">
+          <input id="newPassConfirm" type="password" placeholder="Confirm new password" autocomplete="new-password" required minlength="4">
+          <button type="submit">Save new password</button>
+        </form>
+        <p id="settingsMessage" class="auth-error" hidden></p>
+      </section>
       <button type="button" class="settings-close" id="closeSettingsBtn">Close</button>
+    </div>
+  </div>
+
+  <div id="joinRoomModal" class="auth-gate settings-modal is-hidden">
+    <div class="auth-box">
+      <div class="auth-logo">Watch <span>Together</span></div>
+      <p class="auth-tag">Enter the room code someone sent you. To start your own room, open any title and tap “👥 Watch together”.</p>
+      <form id="joinRoomForm" autocomplete="off">
+        <input id="joinRoomCode" type="text" placeholder="Room code (e.g. K7M2QX)" maxlength="6" autocapitalize="characters" spellcheck="false" required>
+        <button type="submit">Join room</button>
+      </form>
+      <p id="joinRoomError" class="auth-error" hidden></p>
+      <button type="button" class="settings-close" id="closeJoinRoomBtn">Close</button>
     </div>
   </div>
 
@@ -53,10 +85,11 @@
       <a data-view="list" href="?view=list&page=1">My List</a>
       <div class="profile-menu" id="profileMenu">
         <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
-          <span class="profile-avatar">👤</span><span id="profileName">Account</span><span class="filter-caret">▾</span>
+          <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret">▾</span>
         </button>
         <div class="profile-dropdown" id="profileDropdown" hidden>
           <button type="button" id="openSettingsBtn">Settings</button>
+          <button type="button" id="openJoinRoomBtn">Watch together</button>
           <a href="#" id="logoutLink">Log out</a>
         </div>
       </div>
@@ -148,7 +181,10 @@
     <div class="player-panel">
       <div class="player-heading">
         <div><p class="eyebrow" id="playerKind">NOW PLAYING</p><h2 id="playerTitle">WeFlix player</h2></div>
-        <button class="close-button" id="closePlayer" aria-label="Close player">×</button>
+        <div class="player-heading-actions">
+          <button class="watch-together-btn" id="watchTogetherBtn" type="button">👥 Watch together</button>
+          <button class="close-button" id="closePlayer" aria-label="Close player">×</button>
+        </div>
       </div>
       <div class="player-frame-wrap" id="playerFrameWrap">
         <iframe id="videoPlayer" title="WeFlix video player"
@@ -156,6 +192,7 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum">3</span><small id="roomCountdownText">Get ready…</small></div>
         <div class="player-loading" id="playerLoading">
           <span class="spinner"></span>
         </div>
@@ -165,6 +202,28 @@
         </div>
       </div>
       <button class="trouble-link" id="troubleButton" type="button">Trouble loading? Tap here</button>
+      <section class="room-panel" id="roomPanel" aria-label="Watch together room" hidden>
+        <div class="room-head">
+          <div><p class="eyebrow">WATCH TOGETHER</p><h3>Room <span class="room-code" id="roomCode">——————</span></h3></div>
+          <div class="room-head-actions">
+            <button type="button" class="room-btn" id="roomCopyBtn">Copy invite link</button>
+            <button type="button" class="room-btn room-btn-ghost" id="roomLeaveBtn">Leave room</button>
+          </div>
+        </div>
+        <div class="room-members" id="roomMembers"></div>
+        <div class="room-actions">
+          <button type="button" class="room-btn room-btn-primary" id="roomCountdownBtn">▶ Start together (3-2-1)</button>
+          <button type="button" class="room-btn" id="roomSyncBtn">⟲ Sync to host</button>
+        </div>
+        <p class="room-hint" id="roomHint" aria-live="polite"></p>
+        <div class="room-chat">
+          <div class="room-messages" id="roomMessages" aria-live="polite"></div>
+          <form class="room-chat-form" id="roomChatForm" autocomplete="off">
+            <input id="roomChatInput" type="text" maxlength="300" placeholder="Say something…">
+            <button type="submit" class="room-btn room-btn-primary">Send</button>
+          </form>
+        </div>
+      </section>
       <section class="episode-browser" id="episodeBrowser" aria-label="Episodes" hidden>
         <div class="episode-browser-heading">
           <div><p class="eyebrow">CONTINUE WATCHING</p><h2>Episodes</h2></div>
@@ -190,7 +249,7 @@
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { initializeFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { initializeFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -253,6 +312,44 @@
           return onSnapshot(collection(db,"users",username,map), snap=>{
             onChanges(snap.docChanges().map(change=>({type:change.type, data:change.doc.data()})));
           }, err=>{ console.warn("[weflix sync] listen failed:", map, err && err.code); });
+        },
+        setProfile(username, data){
+          return setDoc(doc(db,"users",username,"profile","main"), data, {merge:true});
+        },
+        watchProfile(username, onChange){
+          return onSnapshot(doc(db,"users",username,"profile","main"), snap=>{
+            onChange(snap.exists()?snap.data():null);
+          }, ()=>{});
+        },
+        async getProfile(username){
+          const snap = await getDoc(doc(db,"users",username,"profile","main"));
+          return snap.exists()?snap.data():null;
+        }
+      };
+      // Watch-together rooms: rooms/{code}, rooms/{code}/members/{username}, rooms/{code}/messages/{id}
+      window.weflixRooms = {
+        create(code, data){ return setDoc(doc(db,"rooms",code), data); },
+        async get(code){
+          const snap = await getDoc(doc(db,"rooms",code));
+          return snap.exists()?snap.data():null;
+        },
+        update(code, data){ return setDoc(doc(db,"rooms",code), data, {merge:true}); },
+        watchRoom(code, onChange){
+          return onSnapshot(doc(db,"rooms",code), snap=>onChange(snap.exists()?snap.data():null), ()=>{});
+        },
+        setMember(code, username, data){ return setDoc(doc(db,"rooms",code,"members",username), data, {merge:true}); },
+        watchMembers(code, onChange){
+          return onSnapshot(collection(db,"rooms",code,"members"), snap=>{
+            const out={};
+            snap.forEach(d=>{ out[d.id]=d.data(); });
+            onChange(out);
+          }, ()=>{});
+        },
+        sendMessage(code, message){ return addDoc(collection(db,"rooms",code,"messages"), message); },
+        watchMessages(code, onChange){
+          return onSnapshot(query(collection(db,"rooms",code,"messages"), orderBy("ts","desc"), limit(60)), snap=>{
+            onChange(snap.docs.map(d=>d.data()).reverse());
+          }, ()=>{});
         }
       };
     }catch(e){
@@ -260,11 +357,12 @@
       window.weflixActivity=null;
       window.weflixWatchlist=null;
       window.weflixCloud=null;
+      window.weflixRooms=null;
       window.weflixAuth=null;
     }
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261212155634"></script>
+  <script src="script.js?v=20261212161503"></script>
 </body>
 </html>
