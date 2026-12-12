@@ -154,6 +154,12 @@ loadPasswordOverrides();
     profileBtn.addEventListener("click",event=>{
       event.stopPropagation();
       const willOpen=profileDropdown.hidden;
+      if(willOpen){
+        const rect=profileBtn.getBoundingClientRect();
+        profileDropdown.style.top=(rect.bottom+8)+"px";
+        profileDropdown.style.left="auto";
+        profileDropdown.style.right=(window.innerWidth-rect.right)+"px";
+      }
       profileDropdown.hidden=!willOpen;
       profileBtn.setAttribute("aria-expanded",willOpen?"true":"false");
     });

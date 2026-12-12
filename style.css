@@ -26,7 +26,7 @@ body.auth-locked{overflow:hidden}
 .profile-btn{display:flex;align-items:center;gap:6px;background:none;border:0;color:#d2d3da;font-size:13px;font-weight:500;cursor:pointer;padding:0}
 .profile-btn:hover{color:#fff}
 .profile-avatar{font-size:15px}
-.profile-dropdown{position:absolute;top:calc(100% + 10px);right:0;min-width:150px;background:#14151c;border:1px solid #ffffff1a;border-radius:8px;overflow:hidden;box-shadow:0 10px 30px #00000066;display:flex;flex-direction:column;z-index:30}
+.profile-dropdown{position:fixed;min-width:150px;background:#14151c;border:1px solid #ffffff1a;border-radius:8px;overflow:hidden;box-shadow:0 10px 30px #00000066;display:flex;flex-direction:column;z-index:999}
 .profile-dropdown[hidden]{display:none}
 .profile-dropdown button,.profile-dropdown a{text-align:left;background:none;border:0;color:#d2d3da;font-size:13px;font-weight:500;padding:10px 14px;cursor:pointer;width:100%}
 .profile-dropdown button:hover,.profile-dropdown a:hover{background:#ffffff14;color:#fff}
