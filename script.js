@@ -407,7 +407,7 @@ async function fetchAnimeCatalog(page,query,filters={}){
   addFilter("statusNot","MediaStatus","status_not",(query||filters.year||filters.season)?null:"NOT_YET_RELEASED");
   const graphqlQuery=`query (${varDefs.join(", ")}) {
     Page(page: $page, perPage: $perPage) {
-      pageInfo { currentPage lastPage total }
+      pageInfo { currentPage hasNextPage }
       media(${mediaArgs.join(", ")}) {
         id
         title { english romaji }
@@ -424,10 +424,14 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const pageData=(payload.data&&payload.data.Page)||{};
   const pageInfo=pageData.pageInfo||{};
   const results=mapAnilistResults(pageData.media);
+  // AniList's total/lastPage numbers are unreliable (usually a made-up 5,000 / 250), but
+  // hasNextPage is accurate — so page through with that and don't show a fake total.
+  const currentPage=pageInfo.currentPage||safePage;
   return {
-    page:pageInfo.currentPage||safePage,
-    total_pages:pageInfo.lastPage||1,
-    total_results:pageInfo.total||results.length,
+    page:currentPage,
+    total_pages:pageInfo.hasNextPage?currentPage+1:currentPage,
+    total_results:null,
+    has_next_page:Boolean(pageInfo.hasNextPage),
     results
   };
 }
@@ -1346,7 +1350,14 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
     items.forEach(item=>grid.append(makeCard(item)));
     renderHero(items[0]||null);
     if(view.source==="anilist"&&state.page===1&&!query&&!filters.genre&&!filters.year&&!filters.season) featureTrendingAnime(version);
-    status.textContent=state.totalResults.toLocaleString()+" titles · Page "+state.page+" of "+state.totalPages;
+    if(payload.total_results===null){
+      const filtered=Boolean(filters.genre||filters.year||filters.season);
+      status.textContent=!items.length&&state.page===1
+        ?(filtered?"No anime match all of those filters.":"No matching titles.")
+        :"Page "+state.page+(payload.has_next_page?"":" · last page")+(filtered?" · matching all selected filters":"");
+    }else{
+      status.textContent=state.totalResults.toLocaleString()+" titles · Page "+state.page+" of "+state.totalPages;
+    }
     if(!items.length){const empty=document.createElement("p");empty.className="empty-state";empty.textContent=query?"No matching titles.":"No titles found on this page.";grid.append(empty);}
     renderPagination();
     updateAddress(state.page,query,filters.genre,filters.year,filters.season);
