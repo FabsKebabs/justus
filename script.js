@@ -4,21 +4,83 @@
 const AUTH_USERS={
   "fabio":"changeme1",
   "Antonio":"ILikeBigButtsAndICannotLie3000@",
+  "Squirrel":"CatsAreCool@",
 };
+function withSession(callback){
+  if(window.weflixSession){ callback(window.weflixSession); }
+  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixSession),{once:true}); }
+}
+
 (function authGate(){
   const AUTH_KEY="weflix.auth.v1";
+  const DEVICE_KEY="weflix.device.v1";
   const gate=document.querySelector("#authGate");
   const form=document.querySelector("#authForm");
   const errorEl=document.querySelector("#authError");
+  let unwatch=null;
+
+  function getDeviceId(){
+    let id;
+    try{ id=localStorage.getItem(DEVICE_KEY); }catch{ id=null; }
+    if(!id){
+      id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():("dev-"+Math.random().toString(36).slice(2)+Date.now());
+      try{ localStorage.setItem(DEVICE_KEY,id); }catch{}
+    }
+    return id;
+  }
+  const deviceId=getDeviceId();
+
   function isLoggedIn(){
     try{ return !!localStorage.getItem(AUTH_KEY); }catch{ return false; }
+  }
+  function currentUser(){
+    try{ return localStorage.getItem(AUTH_KEY); }catch{ return null; }
   }
   function reveal(){
     if(gate) gate.classList.add("is-hidden");
     document.body.classList.remove("auth-locked");
   }
-  if(isLoggedIn()){ reveal(); }
-  else { document.body.classList.add("auth-locked"); }
+  function forceLogout(message){
+    try{ localStorage.removeItem(AUTH_KEY); }catch{}
+    if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
+    if(gate) gate.classList.remove("is-hidden");
+    document.body.classList.add("auth-locked");
+    if(errorEl){ errorEl.textContent=message||"Signed out."; errorEl.hidden=false; }
+  }
+  function watchForTakeover(user){
+    if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
+    withSession(session=>{
+      if(!session) return;
+      try{
+        unwatch=session.watch(user,data=>{
+          if(data&&data.deviceId&&data.deviceId!==deviceId){
+            forceLogout("This login was used on another device, so you've been signed out here.");
+          }
+        });
+      }catch{}
+    });
+  }
+
+  if(isLoggedIn()){
+    reveal();
+    const user=currentUser();
+    if(user){
+      withSession(session=>{
+        if(!session) return;
+        session.check(user).then(data=>{
+          if(data&&data.deviceId&&data.deviceId!==deviceId){
+            forceLogout("This login was used on another device, so you've been signed out here.");
+          }else{
+            session.claim(user,deviceId).catch(()=>{});
+            watchForTakeover(user);
+          }
+        }).catch(()=>{ watchForTakeover(user); });
+      });
+    }
+  }else{
+    document.body.classList.add("auth-locked");
+  }
+
   if(form){
     form.addEventListener("submit",event=>{
       event.preventDefault();
@@ -28,8 +90,10 @@ const AUTH_USERS={
         try{ localStorage.setItem(AUTH_KEY,user); }catch{}
         if(errorEl) errorEl.hidden=true;
         reveal();
+        withSession(session=>{ if(session) session.claim(user,deviceId).catch(()=>{}); });
+        watchForTakeover(user);
       }else{
-        if(errorEl) errorEl.hidden=false;
+        if(errorEl){ errorEl.textContent="Wrong username or password."; errorEl.hidden=false; }
         document.querySelector("#authPass").value="";
       }
     });
@@ -38,6 +102,7 @@ const AUTH_USERS={
   if(logoutLink) logoutLink.addEventListener("click",event=>{
     event.preventDefault();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
+    if(unwatch){ try{ unwatch(); }catch{} }
     location.reload();
   });
 })();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261211181912">
+  <link rel="stylesheet" href="style.css?v=20261212141706">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -157,6 +157,39 @@
   </div>
 
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
-  <script src="script.js?v=20261211181912"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getFirestore, doc, setDoc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    const firebaseConfig = {
+      apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
+      authDomain: "weflix-7d5b0.firebaseapp.com",
+      projectId: "weflix-7d5b0",
+      storageBucket: "weflix-7d5b0.firebasestorage.app",
+      messagingSenderId: "1043340844958",
+      appId: "1:1043340844958:web:1bc6572265ab3413ba008f"
+    };
+    try{
+      const app = initializeApp(firebaseConfig);
+      const db = getFirestore(app);
+      window.weflixSession = {
+        async claim(username, deviceId){
+          await setDoc(doc(db,"sessions",username),{deviceId, ts: Date.now()});
+        },
+        async check(username){
+          const snap = await getDoc(doc(db,"sessions",username));
+          return snap.exists() ? snap.data() : null;
+        },
+        watch(username, onChange){
+          return onSnapshot(doc(db,"sessions",username), snap=>{
+            onChange(snap.exists()?snap.data():null);
+          }, ()=>{});
+        }
+      };
+    }catch(e){
+      window.weflixSession=null;
+    }
+    window.dispatchEvent(new Event("weflix-session-ready"));
+  </script>
+  <script src="script.js?v=20261212141706"></script>
 </body>
 </html>
