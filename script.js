@@ -386,10 +386,28 @@ async function fetchAnimeCatalog(page,query,filters={}){
   // one genre/tag is selected we want titles that have ALL of them (AND), so we over-fetch
   // a wider OR-matched set and narrow it down ourselves below.
   const needsAndFilter=(genreList.length+tagList.length)>1;
-  const graphqlQuery=`query ($page: Int, $perPage: Int, $search: String, $genreIn: [String], $tagIn: [String], $seasonYear: Int, $season: MediaSeason) {
+  // Only send the filters that are actually set. AniList doesn't ignore `season: null` — it
+  // quietly treats it as the upcoming season, which flooded the default list with unreleased anime.
+  const variables={page:safePage,perPage:needsAndFilter?50:20};
+  const varDefs=["$page: Int","$perPage: Int"];
+  const mediaArgs=["type: ANIME","sort: POPULARITY_DESC","isAdult: false"];
+  const addFilter=(name,type,arg,value)=>{
+    if(value===null||value===undefined||value==="") return;
+    variables[name]=value;
+    varDefs.push("$"+name+": "+type);
+    mediaArgs.push(arg+": $"+name);
+  };
+  addFilter("search","String","search",query?query.slice(0,120):null);
+  addFilter("genreIn","[String]","genre_in",genreList.length?genreList:null);
+  addFilter("tagIn","[String]","tag_in",tagList.length?tagList:null);
+  addFilter("seasonYear","Int","seasonYear",filters.year?Number(filters.year):null);
+  addFilter("season","MediaSeason","season",filters.season||null);
+  // upcoming anime only show up when you ask for them (search, or picking a season/year)
+  addFilter("statusNot","MediaStatus","status_not",(query||filters.year||filters.season)?null:"NOT_YET_RELEASED");
+  const graphqlQuery=`query (${varDefs.join(", ")}) {
     Page(page: $page, perPage: $perPage) {
       pageInfo { currentPage lastPage total }
-      media(type: ANIME, sort: POPULARITY_DESC, search: $search, genre_in: $genreIn, tag_in: $tagIn, seasonYear: $seasonYear, season: $season, isAdult: false) {
+      media(${mediaArgs.join(", ")}) {
         id
         title { english romaji }
         coverImage { large }
@@ -401,14 +419,7 @@ async function fetchAnimeCatalog(page,query,filters={}){
       }
     }
   }`;
-  const payload=await anilistFetch(graphqlQuery,{
-    page:safePage,perPage:needsAndFilter?50:20,
-    search:query?query.slice(0,120):null,
-    genreIn:genreList.length?genreList:null,
-    tagIn:tagList.length?tagList:null,
-    seasonYear:filters.year?Number(filters.year):null,
-    season:filters.season||null
-  });
+  const payload=await anilistFetch(graphqlQuery,variables);
   const pageData=(payload.data&&payload.data.Page)||{};
   const pageInfo=pageData.pageInfo||{};
   if(needsAndFilter&&Array.isArray(pageData.media)){
@@ -435,7 +446,7 @@ async function fetchTmdbRow(path,params){
 async function fetchAnimeRow(variables){
   const graphqlQuery=`query ($page: Int, $perPage: Int, $sort: [MediaSort], $genre: String) {
     Page(page: $page, perPage: $perPage) {
-      media(type: ANIME, sort: $sort, genre: $genre, isAdult: false) {
+      media(type: ANIME, sort: $sort, genre: $genre, status_not: NOT_YET_RELEASED, isAdult: false) {
         id
         title { english romaji }
         coverImage { large }
@@ -1299,6 +1310,19 @@ function renderSkeletonCards(container,count=10){
   }
 }
 
+let trendingAnimeHero=null;
+async function featureTrendingAnime(version){
+  try{
+    if(!trendingAnimeHero){
+      const trending=await fetchAnimeRow({sort:["TRENDING_DESC"]});
+      const pick=trending.find(result=>result.backdrop_path)||trending[0];
+      if(pick) trendingAnimeHero=toItem(pick,"Anime");
+    }
+    if(version!==requestVersion||!trendingAnimeHero) return;
+    renderHero(trendingAnimeHero);
+    heroEyebrow.textContent="#1 TRENDING ANIME";
+  }catch{}
+}
 async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}){
   const version=++requestVersion;
   renderSkeletonCards(grid,10);
@@ -1319,6 +1343,7 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
     grid.replaceChildren();
     items.forEach(item=>grid.append(makeCard(item)));
     renderHero(items[0]||null);
+    if(view.source==="anilist"&&state.page===1&&!query&&!filters.genre&&!filters.year&&!filters.season) featureTrendingAnime(version);
     status.textContent=state.totalResults.toLocaleString()+" titles · Page "+state.page+" of "+state.totalPages;
     if(!items.length){const empty=document.createElement("p");empty.className="empty-state";empty.textContent=query?"No matching titles.":"No titles found on this page.";grid.append(empty);}
     renderPagination();
