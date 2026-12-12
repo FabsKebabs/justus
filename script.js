@@ -126,7 +126,8 @@ loadPasswordOverrides();
         try{ localStorage.setItem(AUTH_KEY,user); }catch{}
         if(errorEl) errorEl.hidden=true;
         reveal();
-        withSession(session=>{ if(session) session.claim(user,deviceId).catch(()=>{}); });
+        const session=await new Promise(resolve=>withSession(resolve));
+        if(session){ try{ await session.claim(user,deviceId); }catch{} }
         watchForTakeover(user);
       }else{
         if(errorEl){ errorEl.textContent="Wrong username or password."; errorEl.hidden=false; }
