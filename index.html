@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261212173426">
+  <link rel="stylesheet" href="style.css?v=20261212174314">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -168,6 +168,7 @@
         <div class="info-side">
           <p class="info-detail"><span>Cast:</span> <span id="infoCast">—</span></p>
           <p class="info-detail"><span>Genres:</span> <span id="infoGenres">—</span></p>
+          <p class="info-detail" id="infoTagsRow" hidden><span>Tags:</span> <span id="infoTags"></span></p>
         </div>
       </div>
       <section class="more-like-this" id="infoMoreLikeThis" hidden>
@@ -363,6 +364,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261212173426"></script>
+  <script src="script.js?v=20261212174314"></script>
 </body>
 </html>

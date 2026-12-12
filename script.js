@@ -382,13 +382,13 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const tagLookup=new Set(GENRES.anime.filter(genreDef=>genreDef.kind==="tag").map(genreDef=>genreDef.id));
   const genreList=selectedValues.filter(value=>!tagLookup.has(value));
   const tagList=selectedValues.filter(value=>tagLookup.has(value));
-  // AniList's genre_in/tag_in only match ANY of the given values (OR). When more than
-  // one genre/tag is selected we want titles that have ALL of them (AND), so we over-fetch
-  // a wider OR-matched set and narrow it down ourselves below.
-  const needsAndFilter=(genreList.length+tagList.length)>1;
+  // AniList's genre_in + tag_in already require a title to have EVERY selected genre and tag.
+  // Tags are fan-voted with a 0-100% "how much does this apply" score, so we only count a tag
+  // when it clearly applies — otherwise e.g. Bleach (Isekai 50%) shows up as an isekai.
+  const MIN_TAG_RANK=60;
   // Only send the filters that are actually set. AniList doesn't ignore `season: null` — it
   // quietly treats it as the upcoming season, which flooded the default list with unreleased anime.
-  const variables={page:safePage,perPage:needsAndFilter?50:20};
+  const variables={page:safePage,perPage:20};
   const varDefs=["$page: Int","$perPage: Int"];
   const mediaArgs=["type: ANIME","sort: POPULARITY_DESC","isAdult: false"];
   const addFilter=(name,type,arg,value)=>{
@@ -400,6 +400,7 @@ async function fetchAnimeCatalog(page,query,filters={}){
   addFilter("search","String","search",query?query.slice(0,120):null);
   addFilter("genreIn","[String]","genre_in",genreList.length?genreList:null);
   addFilter("tagIn","[String]","tag_in",tagList.length?tagList:null);
+  addFilter("minTagRank","Int","minimumTagRank",tagList.length?MIN_TAG_RANK:null);
   addFilter("seasonYear","Int","seasonYear",filters.year?Number(filters.year):null);
   addFilter("season","MediaSeason","season",filters.season||null);
   // upcoming anime only show up when you ask for them (search, or picking a season/year)
@@ -422,13 +423,6 @@ async function fetchAnimeCatalog(page,query,filters={}){
   const payload=await anilistFetch(graphqlQuery,variables);
   const pageData=(payload.data&&payload.data.Page)||{};
   const pageInfo=pageData.pageInfo||{};
-  if(needsAndFilter&&Array.isArray(pageData.media)){
-    pageData.media=pageData.media.filter(item=>{
-      const itemGenres=item.genres||[];
-      const itemTags=(item.tags||[]).map(tag=>tag&&tag.name).filter(Boolean);
-      return genreList.every(name=>itemGenres.includes(name))&&tagList.every(name=>itemTags.includes(name));
-    }).slice(0,20);
-  }
   const results=mapAnilistResults(pageData.media);
   return {
     page:pageInfo.currentPage||safePage,
@@ -487,6 +481,7 @@ async function fetchAnimeMedia(mediaId){
       averageScore
       description(asHtml: false)
       genres
+      tags { name rank isMediaSpoiler isGeneralSpoiler }
       title { english romaji }
       coverImage { large }
       bannerImage
@@ -639,9 +634,14 @@ async function fetchInfoDetails(item){
   const media=await fetchAnimeMedia(item.anilistId);
   const trailer=media.trailer&&String(media.trailer.site||"").toLowerCase()==="youtube"?media.trailer.id:null;
   const cast=((media.characters&&media.characters.edges)||[]).map(edge=>edge.node&&edge.node.name&&edge.node.name.full).filter(Boolean).slice(0,6);
+  const tags=(media.tags||[])
+    .filter(tag=>tag&&tag.name&&!tag.isMediaSpoiler&&!tag.isGeneralSpoiler&&(Number(tag.rank)||0)>=60)
+    .sort((a,b)=>(b.rank||0)-(a.rank||0))
+    .map(tag=>tag.name);
   return {
     overview:(media.description||"").replace(/<[^>]+>/g,""),
     genres:media.genres||[],
+    tags,
     cast,
     runtime:media.episodes?media.episodes+(media.episodes===1?" episode":" episodes"):"",
     rating:media.averageScore?(media.averageScore/10).toFixed(1):"",
@@ -721,6 +721,8 @@ const infoMetaRow=document.querySelector("#infoMetaRow");
 const infoOverview=document.querySelector("#infoOverview");
 const infoCast=document.querySelector("#infoCast");
 const infoGenres=document.querySelector("#infoGenres");
+const infoTagsRow=document.querySelector("#infoTagsRow");
+const infoTags=document.querySelector("#infoTags");
 const infoMoreLikeThis=document.querySelector("#infoMoreLikeThis");
 const infoMoreLikeThisStrip=document.querySelector("#infoMoreLikeThisStrip");
 const closeInfoBtn=document.querySelector("#closeInfo");
@@ -1963,6 +1965,8 @@ async function openInfo(item){
   infoOverview.textContent="Loading details…";
   infoCast.textContent="—";
   infoGenres.textContent=item.genre||"—";
+  infoTagsRow.hidden=true;
+  infoTags.textContent="";
   infoMoreLikeThis.hidden=true;
   infoMoreLikeThisStrip.replaceChildren();
   syncInfoButtons(item);
@@ -1974,6 +1978,12 @@ async function openInfo(item){
     if(version!==infoRequestVersion) return;
     infoOverview.textContent=details.overview||"No description available.";
     infoGenres.textContent=details.genres.length?details.genres.join(", "):(item.genre||"—");
+    if(details.tags&&details.tags.length){
+      const filtered=details.tags.filter(tag=>selectedGenres.includes(tag));
+      const rest=details.tags.filter(tag=>!selectedGenres.includes(tag));
+      infoTags.textContent=[...filtered,...rest].slice(0,8).join(", ");
+      infoTagsRow.hidden=false;
+    }
     infoCast.textContent=details.cast.length?details.cast.join(", "):"—";
     if(details.runtime){
       const runtimeBadge=document.createElement("span"); runtimeBadge.className="badge"; runtimeBadge.textContent=details.runtime;
