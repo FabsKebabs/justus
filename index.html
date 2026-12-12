@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261212150226">
+  <link rel="stylesheet" href="style.css?v=20261212154255">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -190,7 +190,7 @@
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { getFirestore, doc, setDoc, getDoc, deleteDoc, onSnapshot, collection, addDoc, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -235,13 +235,28 @@
           return snap.docs.map(d=>d.data()).filter(e=>e.deviceId!==deviceId).sort((a,b)=>a.ts-b.ts);
         }
       };
+      window.weflixWatchlist = {
+        async getAll(username){
+          const snap = await getDocs(collection(db,"watchlists",username,"items"));
+          const out={};
+          snap.forEach(d=>{ out[d.id]=d.data(); });
+          return out;
+        },
+        async upsert(username, key, item){
+          await setDoc(doc(db,"watchlists",username,"items",key), item);
+        },
+        async remove(username, key){
+          await deleteDoc(doc(db,"watchlists",username,"items",key));
+        }
+      };
     }catch(e){
       window.weflixSession=null;
       window.weflixActivity=null;
+      window.weflixWatchlist=null;
       window.weflixAuth=null;
     }
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261212150226"></script>
+  <script src="script.js?v=20261212154255"></script>
 </body>
 </html>

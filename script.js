@@ -15,6 +15,31 @@ function withActivity(callback){
   if(window.weflixActivity){ callback(window.weflixActivity); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixActivity),{once:true}); }
 }
+function withWatchlist(callback){
+  if(window.weflixWatchlist){ callback(window.weflixWatchlist); }
+  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixWatchlist),{once:true}); }
+}
+// One-time pull/push merge whenever someone logs in, so "My List" is shared across every
+// device that logs into this same account, not stuck on whichever device added something.
+function syncWatchlistOnLogin(user){
+  if(!user) return;
+  withWatchlist(wl=>{
+    if(!wl) return;
+    wl.getAll(user).then(remote=>{
+      let changedLocal=false;
+      Object.keys(watchlist).forEach(key=>{
+        if(!remote[key]) wl.upsert(user,key,watchlist[key]).catch(()=>{});
+      });
+      Object.keys(remote).forEach(key=>{
+        if(!watchlist[key]){ watchlist[key]=remote[key]; changedLocal=true; }
+      });
+      if(changedLocal){
+        try{ localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); }catch{}
+        if(typeof viewKey!=="undefined"&&viewKey==="list") loadWatchlistView();
+      }
+    }).catch(()=>{});
+  });
+}
 
 // ---- Account activity feed (watchlist adds / started watching), shared via Firebase so it
 // shows up for you even if it happened on a different device under the same login ----
@@ -154,6 +179,7 @@ loadPasswordOverrides();
     const user=currentUser();
     if(user){
       checkActivity(user);
+      syncWatchlistOnLogin(user);
       withSession(session=>{
         if(!session) return;
         session.check(user).then(data=>{
@@ -183,6 +209,7 @@ loadPasswordOverrides();
         if(errorEl) errorEl.hidden=true;
         reveal();
         checkActivity(user);
+        syncWatchlistOnLogin(user);
         const session=await new Promise(resolve=>withSession(resolve));
         if(session){ try{ await session.claim(user,deviceId); }catch{} }
         watchForTakeover(user);
@@ -798,11 +825,14 @@ function watchlistKey(item){
 function isInWatchlist(item){ return Boolean(watchlist[watchlistKey(item)]); }
 function toggleWatchlist(item){
   const key=watchlistKey(item);
+  const user=loggedInUser();
   if(watchlist[key]){
     delete watchlist[key];
+    if(user) withWatchlist(wl=>{ if(wl) wl.remove(user,key).catch(()=>{}); });
   }else{
     watchlist[key]={...item,addedAt:Date.now()};
     logActivity("watchlist_add",item.title||item.name);
+    if(user) withWatchlist(wl=>{ if(wl) wl.upsert(user,key,watchlist[key]).catch(()=>{}); });
   }
   try { localStorage.setItem(WATCHLIST_KEY,JSON.stringify(watchlist)); } catch {}
 }
