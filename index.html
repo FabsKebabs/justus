@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="stylesheet" href="style.css?v=20261212141706">
+  <link rel="stylesheet" href="style.css?v=20261212143048">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -21,6 +21,21 @@
     </div>
   </div>
 
+  <div id="settingsModal" class="auth-gate is-hidden">
+    <div class="auth-box">
+      <div class="auth-logo">Account <span>Settings</span></div>
+      <p class="auth-tag" id="settingsUserLabel">Signed in as —</p>
+      <form id="changePasswordForm" autocomplete="off">
+        <input id="currentPass" type="password" placeholder="Current password" autocomplete="current-password" required>
+        <input id="newPass" type="password" placeholder="New password" autocomplete="new-password" required minlength="4">
+        <input id="newPassConfirm" type="password" placeholder="Confirm new password" autocomplete="new-password" required minlength="4">
+        <button type="submit">Save new password</button>
+      </form>
+      <p id="settingsMessage" class="auth-error" hidden></p>
+      <button type="button" class="settings-close" id="closeSettingsBtn">Close</button>
+    </div>
+  </div>
+
   <header class="topbar" id="topbar">
     <a class="brand" href="#" aria-label="WeFlix home">We<span>Flix</span></a>
     <nav data-catalog-nav aria-label="Main navigation">
@@ -28,7 +43,15 @@
       <a data-view="tv" href="?view=tv&page=1">TV Shows</a>
       <a data-view="anime" href="?view=anime&page=1">Anime</a>
       <a data-view="list" href="?view=list&page=1">My List</a>
-      <a href="#" id="logoutLink" title="Log out">Log out</a>
+      <div class="profile-menu" id="profileMenu">
+        <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
+          <span class="profile-avatar">👤</span><span id="profileName">Account</span><span class="filter-caret">▾</span>
+        </button>
+        <div class="profile-dropdown" id="profileDropdown" hidden>
+          <button type="button" id="openSettingsBtn">Settings</button>
+          <a href="#" id="logoutLink">Log out</a>
+        </div>
+      </div>
     </nav>
     <button class="surprise-btn" id="surpriseBtn" type="button" title="Pick something random to watch">🎲 Surprise Me</button>
     <label class="search-wrap">
@@ -185,11 +208,21 @@
           }, ()=>{});
         }
       };
+      window.weflixAuth = {
+        async getPasswordOverrides(){
+          const snap = await getDoc(doc(db,"config","passwords"));
+          return snap.exists() ? snap.data() : {};
+        },
+        async setPasswordOverride(username, newPassword){
+          await setDoc(doc(db,"config","passwords"),{[username]: newPassword},{merge:true});
+        }
+      };
     }catch(e){
       window.weflixSession=null;
+      window.weflixAuth=null;
     }
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261212141706"></script>
+  <script src="script.js?v=20261212143048"></script>
 </body>
 </html>

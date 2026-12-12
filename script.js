@@ -10,6 +10,32 @@ function withSession(callback){
   if(window.weflixSession){ callback(window.weflixSession); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixSession),{once:true}); }
 }
+function withAuth(callback){
+  if(window.weflixAuth){ callback(window.weflixAuth); }
+  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixAuth),{once:true}); }
+}
+
+let passwordOverridesPromise=null;
+function loadPasswordOverrides(){
+  if(!passwordOverridesPromise){
+    passwordOverridesPromise=new Promise(resolve=>{
+      withAuth(auth=>{
+        if(!auth) return resolve({});
+        auth.getPasswordOverrides().then(data=>resolve(data||{})).catch(()=>resolve({}));
+      });
+    });
+  }
+  return passwordOverridesPromise;
+}
+function refreshPasswordOverrides(){
+  passwordOverridesPromise=null;
+  return loadPasswordOverrides();
+}
+function effectivePassword(user,overrides){
+  return (overrides&&Object.prototype.hasOwnProperty.call(overrides,user))?overrides[user]:AUTH_USERS[user];
+}
+// kick off an early fetch so it's usually ready by the time someone submits a form
+loadPasswordOverrides();
 
 (function authGate(){
   const AUTH_KEY="weflix.auth.v1";
@@ -17,6 +43,7 @@ function withSession(callback){
   const gate=document.querySelector("#authGate");
   const form=document.querySelector("#authForm");
   const errorEl=document.querySelector("#authError");
+  const profileName=document.querySelector("#profileName");
   let unwatch=null;
 
   function getDeviceId(){
@@ -36,9 +63,15 @@ function withSession(callback){
   function currentUser(){
     try{ return localStorage.getItem(AUTH_KEY); }catch{ return null; }
   }
+  function findCanonicalUser(input){
+    const target=input.toLowerCase();
+    return Object.keys(AUTH_USERS).find(key=>key.toLowerCase()===target)||null;
+  }
   function reveal(){
     if(gate) gate.classList.add("is-hidden");
     document.body.classList.remove("auth-locked");
+    const user=currentUser();
+    if(profileName&&user) profileName.textContent=user;
   }
   function forceLogout(message){
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
@@ -82,11 +115,14 @@ function withSession(callback){
   }
 
   if(form){
-    form.addEventListener("submit",event=>{
+    form.addEventListener("submit",async event=>{
       event.preventDefault();
-      const user=document.querySelector("#authUser").value.trim().toLowerCase();
+      const typed=document.querySelector("#authUser").value.trim();
+      const user=findCanonicalUser(typed);
       const pass=document.querySelector("#authPass").value;
-      if(AUTH_USERS[user]&&AUTH_USERS[user]===pass){
+      const overrides=await loadPasswordOverrides();
+      const expected=user?effectivePassword(user,overrides):null;
+      if(user&&expected&&expected===pass){
         try{ localStorage.setItem(AUTH_KEY,user); }catch{}
         if(errorEl) errorEl.hidden=true;
         reveal();
@@ -105,6 +141,78 @@ function withSession(callback){
     if(unwatch){ try{ unwatch(); }catch{} }
     location.reload();
   });
+
+  // ---- Profile dropdown ----
+  const profileBtn=document.querySelector("#profileBtn");
+  const profileDropdown=document.querySelector("#profileDropdown");
+  function closeProfileDropdown(){
+    if(profileDropdown) profileDropdown.hidden=true;
+    if(profileBtn) profileBtn.setAttribute("aria-expanded","false");
+  }
+  if(profileBtn&&profileDropdown){
+    profileBtn.addEventListener("click",event=>{
+      event.stopPropagation();
+      const willOpen=profileDropdown.hidden;
+      profileDropdown.hidden=!willOpen;
+      profileBtn.setAttribute("aria-expanded",willOpen?"true":"false");
+    });
+    document.addEventListener("click",event=>{
+      if(!profileDropdown.hidden&&!document.querySelector("#profileMenu").contains(event.target)) closeProfileDropdown();
+    });
+  }
+
+  // ---- Account settings / change password ----
+  const settingsModal=document.querySelector("#settingsModal");
+  const openSettingsBtn=document.querySelector("#openSettingsBtn");
+  const closeSettingsBtn=document.querySelector("#closeSettingsBtn");
+  const settingsUserLabel=document.querySelector("#settingsUserLabel");
+  const changePasswordForm=document.querySelector("#changePasswordForm");
+  const settingsMessage=document.querySelector("#settingsMessage");
+  function openSettings(){
+    closeProfileDropdown();
+    const user=currentUser();
+    if(settingsUserLabel) settingsUserLabel.textContent=user?("Signed in as "+user):"Signed in";
+    if(settingsMessage) settingsMessage.hidden=true;
+    if(changePasswordForm) changePasswordForm.reset();
+    if(settingsModal) settingsModal.classList.remove("is-hidden");
+  }
+  function closeSettings(){
+    if(settingsModal) settingsModal.classList.add("is-hidden");
+  }
+  if(openSettingsBtn) openSettingsBtn.addEventListener("click",openSettings);
+  if(closeSettingsBtn) closeSettingsBtn.addEventListener("click",closeSettings);
+  if(changePasswordForm){
+    changePasswordForm.addEventListener("submit",async event=>{
+      event.preventDefault();
+      const user=currentUser();
+      const currentPassVal=document.querySelector("#currentPass").value;
+      const newPassVal=document.querySelector("#newPass").value;
+      const newPassConfirmVal=document.querySelector("#newPassConfirm").value;
+      if(!user){ closeSettings(); return; }
+      if(newPassVal!==newPassConfirmVal){
+        if(settingsMessage){ settingsMessage.textContent="New passwords don't match."; settingsMessage.hidden=false; }
+        return;
+      }
+      const overrides=await loadPasswordOverrides();
+      if(effectivePassword(user,overrides)!==currentPassVal){
+        if(settingsMessage){ settingsMessage.textContent="Current password is wrong."; settingsMessage.hidden=false; }
+        return;
+      }
+      withAuth(auth=>{
+        if(!auth){
+          if(settingsMessage){ settingsMessage.textContent="Can't save right now — try again in a moment."; settingsMessage.hidden=false; }
+          return;
+        }
+        auth.setPasswordOverride(user,newPassVal).then(()=>{
+          refreshPasswordOverrides();
+          if(settingsMessage){ settingsMessage.textContent="Password updated."; settingsMessage.hidden=false; }
+          if(changePasswordForm) changePasswordForm.reset();
+        }).catch(()=>{
+          if(settingsMessage){ settingsMessage.textContent="Couldn't save the new password — check your connection and try again."; settingsMessage.hidden=false; }
+        });
+      });
+    });
+  }
 })();
 
 // ---- Direct TMDB / AniList API access (no backend needed) ----
