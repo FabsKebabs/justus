@@ -2489,6 +2489,31 @@ function cleanRoomItem(item){
   const {_resume,resumeSelection,...rest}=item||{};
   return rest;
 }
+function sanitizeRoomItem(item){
+  if(!item||!["Movie","TV","Anime"].includes(item.type)) return null;
+  const tmdbId=Number(item.tmdbId), anilistId=Number(item.anilistId);
+  if(item.type==="Anime"?!(Number.isInteger(anilistId)&&anilistId>0):!(Number.isInteger(tmdbId)&&tmdbId>0)) return null;
+  const clean={
+    title:String(item.title||"Untitled").slice(0,200),
+    type:item.type,
+    tmdbId:item.type==="Anime"?null:tmdbId,
+    anilistId:item.type==="Anime"?anilistId:null,
+    episodes:Number.isInteger(Number(item.episodes))?Number(item.episodes):null,
+    year:String(item.year||"").slice(0,20),
+    genre:String(item.genre||"").slice(0,40),
+    image:isSafeImageUrl(item.image)?item.image:"",
+    backdrop:isSafeImageUrl(item.backdrop)?item.backdrop:""
+  };
+  if(Number.isInteger(Number(item.seasonNumber))&&Number(item.seasonNumber)>0) clean.seasonNumber=Number(item.seasonNumber);
+  return clean;
+}
+function sanitizeSelection(selection){
+  const out={};
+  const season=Number(selection&&selection.seasonNumber), episode=Number(selection&&selection.episodeNumber);
+  if(Number.isInteger(season)&&season>0&&season<500) out.seasonNumber=season;
+  if(Number.isInteger(episode)&&episode>0&&episode<10000) out.episodeNumber=episode;
+  return out;
+}
 function currentSelection(){
   if(!activeItem) return {};
   if(activeItem.type==="TV") return {seasonNumber:playingSeason,episodeNumber:playingEpisode};
@@ -2569,10 +2594,12 @@ async function joinRoom(rawCode){
   let data;
   try{ data=await rooms.get(code); }catch{ return fail("Couldn't reach the server — try again in a moment."); }
   if(!data) return fail("No room with that code — double-check it.");
+  const roomItem=sanitizeRoomItem(data.item);
+  if(!roomItem) return fail("That room isn't playing anything valid.");
   closeJoinRoomModal();
   if(room&&room.code===code){ roomPanel.scrollIntoView({behavior:"smooth",block:"start"}); return; }
   if(room) await leaveRoom();
-  openPlayer(data.item,data.selection||{});
+  openPlayer(roomItem,sanitizeSelection(data.selection));
   await enterRoom(code,data.host===loggedInUser());
   if(room) room.autoSyncOnJoin=true;
 }
@@ -2618,15 +2645,18 @@ window.addEventListener("pagehide",()=>{
 function onRoomData(data){
   if(!room) return;
   if(!data){ addRoomSystemLine("This room no longer exists."); return; }
-  room.data=data;
-  room.isHost=data.host===room.user;
+  const roomItem=sanitizeRoomItem(data.item);
+  const roomSelection=sanitizeSelection(data.selection);
+  room.data={...data,item:roomItem,selection:roomSelection,host:String(data.host||"")};
+  room.isHost=room.data.host===room.user;
+  if(room.isHost) room.claimingHost=false;
   updateRoomRoleUi();
   // follow the host to whatever they're watching
-  const hostKey=roomKeyFor(data.item,data.selection);
-  if(!room.isHost&&hostKey&&hostKey!==roomKeyFor(activeItem,currentSelection())&&hostKey!==room.followKey){
+  const hostKey=roomKeyFor(roomItem,roomSelection);
+  if(!room.isHost&&roomItem&&hostKey!==roomKeyFor(activeItem,currentSelection())&&hostKey!==room.followKey){
     room.followKey=hostKey;
-    addRoomSystemLine("Following "+data.host+" to "+describeSelection(data.item,data.selection)+".");
-    openPlayer(data.item,data.selection||{});
+    addRoomSystemLine("Following "+room.data.host+" to "+describeSelection(roomItem,roomSelection)+".");
+    openPlayer(roomItem,roomSelection);
     room.pendingFollowSync=true;
   }
   if(data.countdownAt&&data.countdownAt>room.handledCountdown&&data.countdownAt>Date.now()-1500){
@@ -2653,7 +2683,9 @@ function onRoomMembers(members){
   // if the host has gone, the longest-standing person still here takes over
   if(room.data&&!memberOnline(members[room.data.host])){
     const successor=Object.values(members).filter(memberOnline).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0))[0];
-    if(successor&&successor.user===room.user&&window.weflixRooms){
+    if(successor&&successor.user===room.user&&window.weflixRooms&&room.data.host!==room.user&&!room.claimingHost){
+      room.claimingHost=true;
+      setTimeout(()=>{ if(room) room.claimingHost=false; },15000);
       window.weflixRooms.update(room.code,{host:room.user,item:cleanRoomItem(activeItem),selection:currentSelection(),updatedAt:Date.now()}).catch(()=>{});
       room.announcedKey=roomKeyFor(activeItem,currentSelection());
       addRoomSystemLine("The host left, so you're the host now.");
@@ -2716,8 +2748,8 @@ function syncToLeader(auto){
   if(!room) return;
   const leader=roomLeader();
   if(!leader||leader.user===room.user){ showRoomHint("There's nobody to sync to yet."); return; }
-  if(leader.key&&leader.key!==roomKeyFor(activeItem,currentSelection())&&room.data&&leader.user===room.data.host){
-    openPlayer(room.data.item,room.data.selection||{});
+  if(leader.key&&leader.key!==roomKeyFor(activeItem,currentSelection())&&room.data&&room.data.item&&leader.user===room.data.host){
+    openPlayer(room.data.item,room.data.selection);
     room.pendingFollowSync=true;
     showRoomHint("Switching to what "+leader.user+" is watching…");
     return;
@@ -2784,6 +2816,7 @@ function updateRoomRoleUi(){
 }
 function renderRoomMembers(){
   if(!room) return;
+  if(!room.memberChips) room.memberChips={};
   const hostName=room.data&&room.data.host;
   const hostKey=room.data?roomKeyFor(room.data.item,room.data.selection):"";
   const myKey=roomKeyFor(activeItem,currentSelection());
@@ -2792,37 +2825,51 @@ function renderRoomMembers(){
     .filter(member=>member.user===room.user||memberOnline(member))
     .sort((a,b)=>(a.user===hostName?-1:b.user===hostName?1:(a.joinedAt||0)-(b.joinedAt||0)));
   let driftHint="";
-  const nodes=people.map(member=>{
-    const isMe=member.user===room.user;
-    const chip=document.createElement("div");
-    chip.className="room-member"+(isMe?" is-me":"");
-    const picture=document.createElement("span");
-    picture.classList.add("avatar-sm");
-    renderAvatarInto(picture,isMe?avatarFor(member.user):member.avatar,member.user);
-    const text=document.createElement("div");
-    text.className="room-member-text";
-    const name=document.createElement("strong");
-    name.textContent=member.user+(isMe?" (you)":"")+(member.user===hostName?" 👑":"");
-    const status=document.createElement("small");
+  const present=new Set();
+  people.forEach(member=>{
+    const user=String(member.user||"");
+    if(!user) return;
+    present.add(user);
+    const isMe=user===room.user;
+    let chip=room.memberChips[user];
+    if(!chip){
+      const element=document.createElement("div");
+      const picture=document.createElement("span");
+      picture.classList.add("avatar-sm");
+      const text=document.createElement("div");
+      text.className="room-member-text";
+      const name=document.createElement("strong");
+      const status=document.createElement("small");
+      text.append(name,status);
+      element.append(picture,text);
+      chip=room.memberChips[user]={element,picture,name,status,avatarKey:null};
+    }
+    chip.element.className="room-member"+(isMe?" is-me":"");
+    const avatar=isMe?avatarFor(user):member.avatar;
+    const avatarKey=JSON.stringify(avatar||null);
+    if(chip.avatarKey!==avatarKey){ chip.avatarKey=avatarKey; renderAvatarInto(chip.picture,avatar,user); }
+    chip.name.textContent=user+(isMe?" (you)":"")+(user===hostName?" 👑":"");
     const state=isMe&&room.myState?{...member,...room.myState,key:myKey}:member;
     const position=estimatedPosition(state);
-    if(state.key&&hostKey&&state.key!==hostKey) status.textContent="watching something else";
-    else if(position==null) status.textContent="not started yet";
+    let statusText;
+    if(state.key&&hostKey&&state.key!==hostKey) statusText="watching something else";
+    else if(position==null) statusText="not started yet";
     else{
-      status.textContent=(state.paused?"⏸ ":"▶ ")+formatClock(position);
+      statusText=(state.paused?"⏸ ":"▶ ")+formatClock(position);
       if(!isMe&&myPos!=null&&state.key===myKey){
         const diff=position-myPos;
-        if(Math.abs(diff)>=3) status.textContent+=" · "+Math.round(Math.abs(diff))+"s "+(diff>0?"ahead":"behind");
-        if(member.user===hostName&&!room.isHost&&!state.paused&&room.myState&&!room.myState.paused&&Math.abs(diff)>8){
+        if(Math.abs(diff)>=3) statusText+=" · "+Math.round(Math.abs(diff))+"s "+(diff>0?"ahead":"behind");
+        if(user===hostName&&!room.isHost&&!state.paused&&room.myState&&!room.myState.paused&&Math.abs(diff)>8){
           driftHint="You're "+Math.round(Math.abs(diff))+"s "+(diff>0?"behind ":"ahead of ")+hostName+" — tap “Sync to "+hostName+"” to line up.";
         }
       }
     }
-    text.append(name,status);
-    chip.append(picture,text);
-    return chip;
+    if(chip.status.textContent!==statusText) chip.status.textContent=statusText;
+    roomMembersEl.append(chip.element); // keeps the sorted order; existing nodes just move
   });
-  roomMembersEl.replaceChildren(...nodes);
+  Object.keys(room.memberChips).forEach(user=>{
+    if(!present.has(user)){ room.memberChips[user].element.remove(); delete room.memberChips[user]; }
+  });
   if(Date.now()>=room.hintLockUntil){
     const others=people.filter(member=>member.user!==room.user);
     roomHintEl.textContent=driftHint||(others.length?"":"Waiting for someone to join — copy the invite link and send it.");
