@@ -1850,10 +1850,16 @@ async function loadAnimeSeasons(item,preferredId){
 }
 
 function activateAnimeSeason(season,updatePlayer=true){
+  // When the season list first loads for the title that's already playing, keep the episode
+  // that was asked for (e.g. "Watch ep 11" from the schedule, or a watch-together room)
+  // instead of resetting it to the last saved episode.
+  const keepEpisode=!updatePlayer&&activeItem&&activeItem.anilistId===season.anilistId&&Number.isInteger(playingEpisode)&&playingEpisode>0;
   activeItem=season;
   playingSeason=season.seasonNumber||1;
-  const last=progress["anime:"+season.anilistId+":last"]||{};
-  playingEpisode=Number.isInteger(last.episodeNumber)&&last.episodeNumber>0?last.episodeNumber:1;
+  if(!keepEpisode){
+    const last=progress["anime:"+season.anilistId+":last"]||{};
+    playingEpisode=Number.isInteger(last.episodeNumber)&&last.episodeNumber>0?last.episodeNumber:1;
+  }
   visibleAnimeEpisodes=50;
   episodeSearch.value="";
   document.querySelector("#playerTitle").textContent=season.title;
@@ -3190,6 +3196,13 @@ function renderSchedule(){
     }
     nodes.push(makeScheduleRow(entry));
   });
+  if(!nowMarked){
+    // everything today has already aired
+    const marker=document.createElement("div");
+    marker.className="schedule-now";
+    marker.textContent="Now · "+formatAiringTime(Date.now());
+    nodes.push(marker);
+  }
   scheduleListEl.replaceChildren(...nodes);
 }
 function makeScheduleRow(entry){
