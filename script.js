@@ -664,7 +664,8 @@ const views={
   movies:{title:"Movies",type:"Movie",source:"tmdb",apiType:"movie",eyebrow:"POPULAR FILMS",note:"TMDB catalog"},
   tv:{title:"TV Shows",type:"TV",source:"tmdb",apiType:"tv",eyebrow:"SERIES TO WATCH",note:"TMDB catalog"},
   anime:{title:"Anime",type:"Anime",source:"anilist",apiType:"anime",eyebrow:"ANIMATION & ADVENTURE",note:"AniList catalog"},
-  list:{title:"My List",type:null,source:"list",apiType:null,eyebrow:"YOUR LIST",note:"Saved by you"}
+  list:{title:"My List",type:null,source:"list",apiType:null,eyebrow:"YOUR LIST",note:"Saved by you"},
+  schedule:{title:"Airing Schedule",type:"Anime",source:"schedule",apiType:null,eyebrow:"ANIME THIS WEEK",note:"Times shown in your local time"}
 };
 const pageUrl=new URL(location.href);
 const viewKey=views[pageUrl.searchParams.get("view")]?pageUrl.searchParams.get("view"):"movies";
@@ -983,6 +984,7 @@ function runSyncRender(){
     refreshBookmarkButtons();
     if(viewKey==="list") loadWatchlistView(search.value.trim());
   }
+  if(viewKey==="schedule"&&(listChanged||progressChanged)) refreshScheduleMine();
   if((listChanged||likesChanged)&&infoItem) syncInfoButtons(infoItem);
   if(!homeRows.hidden&&(listChanged||progressChanged)) refreshPersonalRows(progressChanged,listChanged);
 }
@@ -1454,6 +1456,7 @@ if(surpriseBtn) surpriseBtn.addEventListener("click",surpriseMe);
 
 function runCatalog(page,query=search.value.trim()){
   if(viewKey==="list") return loadWatchlistView(query);
+  if(viewKey==="schedule"){ renderScheduleDays(); renderSchedule(); return; }
   if(query) loadUnifiedSearch(query);
   else loadCatalog(page,query,{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
 }
@@ -2154,12 +2157,12 @@ document.querySelectorAll("nav[data-catalog-nav] a").forEach(anchor=>{
 document.querySelector("#catalogTitle").textContent=view.title;
 document.querySelector("#catalogEyebrow").textContent=view.eyebrow;
 document.querySelector("#catalogNote").textContent=view.note;
-search.placeholder=viewKey==="list"?"Search your list...":"Search "+view.title.toLowerCase()+"...";
+search.placeholder=viewKey==="list"?"Search your list...":viewKey==="schedule"?"Search this week's anime...":"Search "+view.title.toLowerCase()+"...";
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
-document.querySelector(".catalog-filters").hidden=viewKey==="list";
+document.querySelector(".catalog-filters").hidden=viewKey==="list"||viewKey==="schedule";
 if(seasonFilterField) seasonFilterField.hidden=viewKey!=="anime";
-if(viewKey!=="list") populateFilterOptions();
+if(viewKey!=="list"&&viewKey!=="schedule") populateFilterOptions();
 search.addEventListener("input",()=>{
   clearTimeout(searchTimer);
   searchTimer=setTimeout(()=>{
@@ -2202,7 +2205,8 @@ modal.addEventListener("click",event=>{if(event.target===modal&&!room)closePlaye
 document.addEventListener("keydown",event=>{if(event.key==="Escape")closePlayer();});
 window.addEventListener("popstate",()=>location.reload());
 document.querySelector("#year").textContent=new Date().getFullYear();
-if(viewKey==="list") loadWatchlistView(searchQuery);
+if(viewKey==="schedule") setTimeout(()=>loadScheduleView(),0);
+else if(viewKey==="list") loadWatchlistView(searchQuery);
 else if(searchQuery) loadUnifiedSearch(searchQuery);
 else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear,season:requestedSeason});
 
@@ -2993,3 +2997,326 @@ document.querySelector("#joinRoomForm").addEventListener("submit",event=>{
   joinRoomError.hidden=true;
   joinRoom(joinRoomInput.value);
 });
+
+// =====================================================================
+// Airing schedule — anime episodes airing over the next 7 days (AniList), in local time,
+// with live countdowns. Shows you watch / have in My List are highlighted and get their own
+// "Up next for you" strip; a new season of something you watched counts too.
+// =====================================================================
+const SCHEDULE_DAYS=7;
+const SCHEDULE_POPULAR_MIN=1000;
+let scheduleEntries=[];
+let scheduleDayIndex=0;
+let scheduleScope="popular";
+let scheduleTicker=null;
+let scheduleHeroEntry=null;
+const scheduleView=document.querySelector("#scheduleView");
+const scheduleListEl=document.querySelector("#scheduleList");
+const scheduleDaysEl=document.querySelector("#scheduleDays");
+
+function scheduleDayBounds(index){
+  const start=new Date();
+  start.setHours(0,0,0,0);
+  start.setDate(start.getDate()+index);
+  const end=new Date(start);
+  end.setDate(end.getDate()+1);
+  return [start.getTime(),end.getTime()];
+}
+function myAnimeIds(){
+  const ids=new Set(recentlyWatchedIds("Anime"));
+  Object.values(watchlist).forEach(item=>{ if(item&&item.type==="Anime"&&item.anilistId) ids.add(String(item.anilistId)); });
+  return ids;
+}
+async function fetchAiringSchedule(fromMs,toMs){
+  const query=`query($page:Int,$from:Int,$to:Int){Page(page:$page,perPage:50){pageInfo{hasNextPage} airingSchedules(airingAt_greater:$from,airingAt_lesser:$to,sort:[TIME]){episode airingAt media{id title{english romaji} coverImage{large} bannerImage startDate{year} genres episodes isAdult popularity format relations{edges{relationType node{id}}}}}}}`;
+  const out=[];
+  for(let page=1;page<=10;page++){
+    const payload=await anilistFetch(query,{page,from:Math.floor(fromMs/1000)-1,to:Math.floor(toMs/1000)});
+    const data=payload.data&&payload.data.Page;
+    if(!data) throw new Error("AniList is temporarily unavailable.");
+    out.push(...(data.airingSchedules||[]));
+    if(!data.pageInfo||!data.pageInfo.hasNextPage) break;
+  }
+  return out;
+}
+function scheduleReason(entry,mine){
+  const id=String(entry.item.anilistId);
+  if(watchlist[watchlistKey(entry.item)]) return "In My List";
+  if(mine.has(id)) return "Watching";
+  if(entry.prequelIds.some(prequel=>mine.has(prequel))) return "New season of something you watched";
+  return "";
+}
+function buildScheduleEntries(raw){
+  const seen=new Set();
+  const entries=[];
+  raw.forEach(slot=>{
+    const media=slot&&slot.media;
+    if(!media||media.isAdult||media.format==="MUSIC") return;
+    const [result]=mapAnilistResults([media]);
+    if(!result) return;
+    const key=media.id+":"+slot.episode;
+    if(seen.has(key)) return;
+    seen.add(key);
+    const prequelIds=((media.relations&&media.relations.edges)||[])
+      .filter(edge=>edge&&edge.relationType==="PREQUEL"&&edge.node)
+      .map(edge=>String(edge.node.id));
+    entries.push({key,airingAt:slot.airingAt*1000,episode:slot.episode,item:toItem(result,"Anime"),popularity:media.popularity||0,prequelIds,reason:"",mine:false});
+  });
+  return entries;
+}
+function refreshScheduleMine(){
+  const mine=myAnimeIds();
+  scheduleEntries.forEach(entry=>{
+    entry.reason=scheduleReason(entry,mine);
+    entry.mine=Boolean(entry.reason);
+  });
+  if(viewKey!=="schedule") return;
+  renderScheduleDays();
+  renderSchedule();
+  renderScheduleUpNext();
+}
+function scheduleVisible(){
+  const query=search.value.trim().toLowerCase();
+  return scheduleEntries.filter(entry=>{
+    if(query&&!entry.item.title.toLowerCase().includes(query)) return false;
+    if(scheduleScope==="mine") return entry.mine;
+    if(scheduleScope==="popular") return entry.mine||entry.popularity>=SCHEDULE_POPULAR_MIN;
+    return true;
+  });
+}
+function scheduleCountdown(at){
+  const diff=at-Date.now();
+  if(diff<=0) return diff>-30*60000?"Airing now":"Aired";
+  const totalMinutes=Math.max(1,Math.round(diff/60000));
+  const hours=Math.floor(totalMinutes/60), minutes=totalMinutes%60, days=Math.floor(hours/24);
+  if(days>=1) return "in "+days+"d "+(hours%24)+"h";
+  if(hours>=1) return "in "+hours+"h "+minutes+"m";
+  return "in "+minutes+"m";
+}
+function formatAiringTime(at,withDay){
+  const date=new Date(at);
+  const time=date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+  return withDay?date.toLocaleDateString([], {weekday:"short"})+" "+time:time;
+}
+async function loadScheduleView(){
+  document.querySelector("#catalogPage").classList.add("is-schedule");
+  scheduleView.hidden=false;
+  grid.hidden=true;
+  pagination.hidden=true;
+  const timeZone=(Intl.DateTimeFormat().resolvedOptions().timeZone||"").replace(/_/g," ");
+  document.querySelector("#catalogNote").textContent="Times shown in your local time"+(timeZone?" ("+timeZone+")":"");
+  document.querySelector("#scheduleFootnote").textContent="Air times are when an episode first broadcasts in Japan. It can take a few hours after that before it's available to watch.";
+  scheduleListEl.replaceChildren(...Array.from({length:6},()=>{
+    const skeleton=document.createElement("div");
+    skeleton.className="schedule-row schedule-skeleton";
+    return skeleton;
+  }));
+  status.textContent="Loading this week's schedule…";
+  try{
+    const [from]=scheduleDayBounds(0);
+    const [,to]=scheduleDayBounds(SCHEDULE_DAYS-1);
+    scheduleEntries=buildScheduleEntries(await fetchAiringSchedule(from,to));
+    refreshScheduleMine();
+    featureScheduleHero();
+    status.textContent=scheduleEntries.length+" episodes airing this week";
+  }catch{
+    status.textContent="";
+    const message=document.createElement("div");
+    message.className="schedule-empty";
+    message.textContent="Couldn't load the schedule right now. ";
+    const retry=document.createElement("button");
+    retry.type="button";
+    retry.className="room-btn";
+    retry.textContent="Try again";
+    retry.addEventListener("click",loadScheduleView);
+    message.append(retry);
+    scheduleListEl.replaceChildren(message);
+    renderHero(null);
+  }
+  clearInterval(scheduleTicker);
+  scheduleTicker=setInterval(tickSchedule,30000);
+}
+function renderScheduleDays(){
+  const visible=scheduleVisible();
+  const buttons=[];
+  for(let index=0;index<SCHEDULE_DAYS;index++){
+    const [start,end]=scheduleDayBounds(index);
+    const dayEntries=visible.filter(entry=>entry.airingAt>=start&&entry.airingAt<end);
+    const date=new Date(start);
+    const button=document.createElement("button");
+    button.type="button";
+    button.setAttribute("role","tab");
+    button.setAttribute("aria-selected",index===scheduleDayIndex?"true":"false");
+    button.className="schedule-day"+(index===scheduleDayIndex?" is-active":"")+(dayEntries.some(entry=>entry.mine)?" has-mine":"");
+    const name=document.createElement("strong");
+    name.textContent=index===0?"Today":index===1?"Tomorrow":date.toLocaleDateString([], {weekday:"short"});
+    const sub=document.createElement("small");
+    sub.textContent=date.toLocaleDateString([], {day:"numeric",month:"short"})+" · "+dayEntries.length;
+    button.append(name,sub);
+    button.addEventListener("click",()=>{
+      scheduleDayIndex=index;
+      renderScheduleDays();
+      renderSchedule();
+    });
+    buttons.push(button);
+  }
+  scheduleDaysEl.replaceChildren(...buttons);
+}
+function renderSchedule(){
+  const [start,end]=scheduleDayBounds(scheduleDayIndex);
+  const entries=scheduleVisible()
+    .filter(entry=>entry.airingAt>=start&&entry.airingAt<end)
+    .sort((a,b)=>a.airingAt-b.airingAt||b.popularity-a.popularity);
+  if(!entries.length){
+    const empty=document.createElement("div");
+    empty.className="schedule-empty";
+    empty.textContent=search.value.trim()
+      ?"Nothing matching “"+search.value.trim()+"” airs this day."
+      :scheduleScope==="mine"
+        ?"None of your shows air this day. Anime you add to My List or start watching will show up here."
+        :"Nothing airing this day.";
+    scheduleListEl.replaceChildren(empty);
+    return;
+  }
+  const nodes=[];
+  let nowMarked=scheduleDayIndex!==0;
+  entries.forEach(entry=>{
+    if(!nowMarked&&entry.airingAt>Date.now()){
+      nowMarked=true;
+      const marker=document.createElement("div");
+      marker.className="schedule-now";
+      marker.textContent="Now · "+formatAiringTime(Date.now());
+      nodes.push(marker);
+    }
+    nodes.push(makeScheduleRow(entry));
+  });
+  scheduleListEl.replaceChildren(...nodes);
+}
+function makeScheduleRow(entry){
+  const aired=entry.airingAt<=Date.now();
+  const row=document.createElement("div");
+  row.className="schedule-row"+(entry.mine?" is-mine":"")+(aired?" is-aired":"");
+  row.dataset.key=entry.key;
+  const time=document.createElement("div");
+  time.className="schedule-time";
+  time.textContent=formatAiringTime(entry.airingAt);
+  const cover=document.createElement("img");
+  cover.className="schedule-cover";
+  cover.alt="";
+  cover.loading="lazy";
+  if(entry.item.image) cover.src=entry.item.image;
+  const info=document.createElement("button");
+  info.type="button";
+  info.className="schedule-info";
+  info.setAttribute("aria-label","More info about "+entry.item.title);
+  const title=document.createElement("strong");
+  title.textContent=entry.item.title;
+  const meta=document.createElement("small");
+  meta.textContent="Episode "+entry.episode+(entry.item.episodes?" of "+entry.item.episodes:"")+" · "+entry.item.genre;
+  meta.dataset.time=formatAiringTime(entry.airingAt)+" · ";
+  info.append(title,meta);
+  if(entry.reason){
+    const badge=document.createElement("span");
+    badge.className="schedule-badge";
+    badge.textContent=entry.reason;
+    info.append(badge);
+  }
+  info.addEventListener("click",()=>openInfo(entry.item));
+  const right=document.createElement("div");
+  right.className="schedule-right";
+  const countdown=document.createElement("span");
+  countdown.className="schedule-countdown"+(aired?" is-aired":"");
+  countdown.dataset.airingAt=String(entry.airingAt);
+  countdown.textContent=scheduleCountdown(entry.airingAt);
+  const action=document.createElement("button");
+  action.type="button";
+  action.className="schedule-action";
+  if(aired){
+    action.textContent="▶ Watch";
+    action.setAttribute("aria-label","Watch "+entry.item.title+" episode "+entry.episode);
+    action.addEventListener("click",()=>openPlayer(entry.item,{episodeNumber:entry.episode}));
+  }else{
+    const updateListButton=()=>{
+      const inList=Boolean(watchlist[watchlistKey(entry.item)]);
+      action.textContent=inList?"✓ My List":"+ My List";
+      action.classList.toggle("is-active",inList);
+    };
+    updateListButton();
+    action.addEventListener("click",()=>{ toggleWatchlist(entry.item); updateListButton(); });
+  }
+  right.append(countdown,action);
+  row.append(time,cover,info,right);
+  return row;
+}
+function renderScheduleUpNext(){
+  const section=document.querySelector("#scheduleUpNext");
+  const strip=document.querySelector("#scheduleUpNextStrip");
+  const now=Date.now();
+  const upcoming=scheduleEntries.filter(entry=>entry.mine&&entry.airingAt>now).sort((a,b)=>a.airingAt-b.airingAt);
+  const nextPerShow=[];
+  const shows=new Set();
+  upcoming.forEach(entry=>{
+    if(shows.has(entry.item.anilistId)) return;
+    shows.add(entry.item.anilistId);
+    nextPerShow.push(entry);
+  });
+  if(!nextPerShow.length){ section.hidden=true; return; }
+  strip.replaceChildren(...nextPerShow.slice(0,10).map(entry=>{
+    const card=document.createElement("button");
+    card.type="button";
+    card.className="schedule-next-card";
+    const cover=document.createElement("img");
+    cover.alt="";
+    cover.loading="lazy";
+    if(entry.item.image) cover.src=entry.item.image;
+    const text=document.createElement("div");
+    const title=document.createElement("strong");
+    title.textContent=entry.item.title;
+    const when=document.createElement("small");
+    when.textContent="Ep "+entry.episode+" · "+formatAiringTime(entry.airingAt,true);
+    const countdown=document.createElement("span");
+    countdown.className="schedule-countdown";
+    countdown.dataset.airingAt=String(entry.airingAt);
+    countdown.textContent=scheduleCountdown(entry.airingAt);
+    text.append(title,when,countdown);
+    card.append(cover,text);
+    card.addEventListener("click",()=>openInfo(entry.item));
+    return card;
+  }));
+  section.hidden=false;
+}
+function featureScheduleHero(){
+  const now=Date.now();
+  const upcoming=scheduleEntries.filter(entry=>entry.airingAt>now);
+  const mine=upcoming.filter(entry=>entry.mine).sort((a,b)=>a.airingAt-b.airingAt)[0];
+  const soon=upcoming.filter(entry=>entry.airingAt-now<24*3600000).sort((a,b)=>b.popularity-a.popularity)[0];
+  scheduleHeroEntry=mine||soon||upcoming.sort((a,b)=>b.popularity-a.popularity)[0]||null;
+  if(!scheduleHeroEntry){ renderHero(null); return; }
+  renderHero(scheduleHeroEntry.item);
+  updateScheduleHeroText();
+}
+function updateScheduleHeroText(){
+  if(!scheduleHeroEntry) return;
+  const entry=scheduleHeroEntry;
+  const countdown=scheduleCountdown(entry.airingAt);
+  heroEyebrow.textContent=(entry.mine?"NEXT UP FOR YOU · ":"AIRING SOON · ")+"EPISODE "+entry.episode+" "+countdown.toUpperCase();
+  heroMeta.textContent="Airs "+formatAiringTime(entry.airingAt,true)+" · "+entry.item.genre+(entry.item.episodes?" · "+entry.item.episodes+" episodes":"");
+}
+function tickSchedule(){
+  if(viewKey!=="schedule") return;
+  let crossed=false;
+  document.querySelectorAll("[data-airing-at]").forEach(element=>{
+    const at=Number(element.dataset.airingAt);
+    element.textContent=scheduleCountdown(at);
+    if(at<=Date.now()&&!element.classList.contains("is-aired")){ element.classList.add("is-aired"); crossed=true; }
+  });
+  if(crossed){ renderSchedule(); renderScheduleUpNext(); }
+  if(scheduleHeroEntry&&scheduleHeroEntry.airingAt<=Date.now()) featureScheduleHero();
+  else updateScheduleHeroText();
+}
+document.querySelectorAll("[data-schedule-scope]").forEach(button=>button.addEventListener("click",()=>{
+  scheduleScope=button.dataset.scheduleScope;
+  document.querySelectorAll("[data-schedule-scope]").forEach(other=>other.classList.toggle("is-active",other===button));
+  renderScheduleDays();
+  renderSchedule();
+}));

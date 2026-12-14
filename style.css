@@ -420,3 +420,70 @@ footer p{font-size:11px;color:#777b88}
 }
 .settings-modal{align-items:flex-start;overflow-y:auto}
 .settings-modal .auth-box{margin:auto}
+
+/* ---- Airing schedule ---- */
+.schedule-view[hidden]{display:none}
+.is-schedule .poster-grid,.is-schedule .pagination{display:none}
+.schedule-upnext{margin-bottom:22px}
+.schedule-upnext[hidden]{display:none}
+.schedule-upnext .eyebrow{margin-bottom:10px}
+.schedule-upnext-strip{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+.schedule-next-card{flex:0 0 auto;display:flex;gap:12px;align-items:center;width:270px;text-align:left;background:linear-gradient(135deg,#1a0a0c,#12131a);border:1px solid #e5091440;border-radius:12px;padding:10px;color:#fff;cursor:pointer;transition:border-color .15s ease,transform .15s ease}
+.schedule-next-card:hover{border-color:var(--red);transform:translateY(-2px)}
+.schedule-next-card img{width:54px;height:76px;object-fit:cover;border-radius:6px;flex-shrink:0;background:#1a1c24}
+.schedule-next-card div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.schedule-next-card strong{font-size:13.5px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.schedule-next-card small{font-size:11.5px;color:#a3a6b0}
+.schedule-next-card .schedule-countdown{align-self:flex-start}
+.schedule-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.schedule-days{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;max-width:100%}
+.schedule-days::-webkit-scrollbar{display:none}
+.schedule-day{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:#15171f;border:1px solid #ffffff14;border-radius:10px;padding:8px 14px;color:#c9cad2;cursor:pointer;position:relative;transition:background .15s ease,border-color .15s ease}
+.schedule-day strong{font-size:13.5px;color:#fff}
+.schedule-day small{font-size:11px;color:#8a8d98}
+.schedule-day:hover{background:#1d2029}
+.schedule-day.is-active{background:#fff;border-color:#fff}
+.schedule-day.is-active strong{color:#0b0c10}
+.schedule-day.is-active small{color:#4a4d58}
+.schedule-day.has-mine::after{content:"";position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:var(--red)}
+.schedule-scope{display:flex;gap:6px}
+.schedule-chip{background:#15171f;border:1px solid #ffffff1f;border-radius:999px;color:#c9cad2;font-size:12.5px;font-weight:600;padding:7px 14px;cursor:pointer}
+.schedule-chip:hover{background:#1d2029;color:#fff}
+.schedule-chip.is-active{background:var(--red);border-color:var(--red);color:#fff}
+.schedule-list{display:flex;flex-direction:column;gap:8px}
+.schedule-row{display:grid;grid-template-columns:64px 46px minmax(0,1fr) auto;align-items:center;gap:14px;background:#111219;border:1px solid #ffffff0f;border-radius:12px;padding:10px 14px 10px 12px;transition:border-color .15s ease,background .15s ease}
+.schedule-row:hover{background:#151720;border-color:#ffffff1f}
+.schedule-row.is-mine{border-color:#e5091459;background:linear-gradient(90deg,#e509140f,#111219 45%)}
+.schedule-row.is-aired{opacity:.72}
+.schedule-row.is-aired:hover{opacity:1}
+.schedule-skeleton{height:86px;background:linear-gradient(90deg,#111219 0%,#1a1c25 50%,#111219 100%);background-size:200% 100%;animation:avatarShimmer 1.2s linear infinite}
+.schedule-time{font-size:15px;font-weight:700;color:#fff;font-variant-numeric:tabular-nums}
+.schedule-cover{width:46px;height:64px;object-fit:cover;border-radius:6px;background:#1a1c24}
+.schedule-info{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;background:none;border:0;padding:0;text-align:left;color:#fff;cursor:pointer}
+.schedule-info strong{font-size:14.5px;line-height:1.3;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.schedule-info:hover strong{text-decoration:underline;text-underline-offset:3px}
+.schedule-info small{font-size:12px;color:#9a9ea9}
+.schedule-badge{margin-top:3px;font-size:10.5px;font-weight:700;letter-spacing:.03em;color:#ff5a63;background:#e509141f;border-radius:999px;padding:2px 8px}
+.schedule-right{display:flex;align-items:center;gap:10px}
+.schedule-countdown{font-size:12px;font-weight:700;color:#f5c26b;background:#f5c26b14;border-radius:999px;padding:4px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.schedule-countdown.is-aired{color:#8a8d98;background:#ffffff0d}
+.schedule-action{background:#1d1f29;border:1px solid #ffffff22;color:#fff;border-radius:8px;padding:7px 12px;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.schedule-action:hover{background:#272a36}
+.schedule-action.is-active{border-color:#ffffff55}
+.schedule-now{display:flex;align-items:center;gap:10px;font-size:11.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--red);margin:6px 0}
+.schedule-now::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--red),transparent)}
+.schedule-empty{padding:40px 16px;text-align:center;color:#9a9ea9;background:#111219;border:1px dashed #ffffff1f;border-radius:12px}
+.schedule-empty .room-btn{margin-left:6px}
+.schedule-footnote{margin:14px 0 0;font-size:12px;color:#80838e}
+
+@media(max-width:850px){
+  .schedule-toolbar{flex-direction:column;align-items:stretch}
+  .schedule-scope{justify-content:flex-start;overflow-x:auto}
+  .schedule-row{grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"cover info right";gap:10px;padding:10px}
+  .schedule-time{display:none}
+  .schedule-cover{grid-area:cover}
+  .schedule-info{grid-area:info}
+  .schedule-right{grid-area:right;flex-direction:column;align-items:flex-end;gap:6px}
+  .schedule-info small::before{content:attr(data-time)}
+  .schedule-next-card{width:240px}
+}
