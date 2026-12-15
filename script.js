@@ -295,10 +295,96 @@ const TMDB_BASE="https://api.themoviedb.org/3/";
 const ANILIST_URL="https://graphql.anilist.co";
 const animeMediaCache={};
 
+// ---- Response cache ----
+// Every TMDB/AniList answer is kept in memory (so the same request is never sent twice, even
+// when two parts of the page ask at the same moment) and in localStorage (so coming back to the
+// site later shows rows instantly). Fresh for 30 min; after that a saved copy is still shown
+// straight away while a new one downloads in the background for next time. Searches are only
+// kept in memory.
+const API_CACHE_PREFIX="weflix.api.v1:";
+const API_CACHE_INDEX="weflix.api.index.v1";
+const API_FRESH_MS=30*60*1000;
+const API_STALE_MS=24*60*60*1000;
+const API_CACHE_MAX_ENTRIES=150;
+const API_CACHE_MAX_CHARS=1500000;
+const apiMemo=new Map();
+function cloneJson(data){
+  try{ return typeof structuredClone==="function"?structuredClone(data):JSON.parse(JSON.stringify(data)); }catch{ return data; }
+}
+function readApiIndex(){
+  try{ const index=JSON.parse(localStorage.getItem(API_CACHE_INDEX)||"{}"); return index&&typeof index==="object"?index:{}; }catch{ return {}; }
+}
+function clearApiCache(){
+  try{
+    Object.keys(readApiIndex()).forEach(key=>localStorage.removeItem(API_CACHE_PREFIX+key));
+    localStorage.removeItem(API_CACHE_INDEX);
+  }catch{}
+}
+function storeApiResponse(key,data,time){
+  try{
+    const text=JSON.stringify({t:time,d:data});
+    if(text.length>200000) return;
+    const index=readApiIndex();
+    index[key]={t:time,n:text.length};
+    // keep the cache small so it never crowds out My List / watch progress in localStorage
+    const keys=Object.keys(index).sort((a,b)=>index[b].t-index[a].t);
+    let total=0;
+    keys.forEach((other,position)=>{
+      total+=index[other].n||0;
+      if(position>=API_CACHE_MAX_ENTRIES||total>API_CACHE_MAX_CHARS){ localStorage.removeItem(API_CACHE_PREFIX+other); delete index[other]; }
+    });
+    if(!index[key]) return;
+    localStorage.setItem(API_CACHE_PREFIX+key,text);
+    localStorage.setItem(API_CACHE_INDEX,JSON.stringify(index));
+  }catch{ clearApiCache(); }
+}
+function readStoredApiResponse(key){
+  try{
+    const raw=localStorage.getItem(API_CACHE_PREFIX+key);
+    if(!raw) return null;
+    const saved=JSON.parse(raw);
+    return saved&&typeof saved.t==="number"?saved:null;
+  }catch{ return null; }
+}
+function hashKey(text){
+  // short stable id for long request keys (cyrb53)
+  let h1=0xdeadbeef,h2=0x41c6ce57;
+  for(let i=0;i<text.length;i++){ const ch=text.charCodeAt(i); h1=Math.imul(h1^ch,2654435761); h2=Math.imul(h2^ch,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(36);
+}
+function cachedApi(rawKey,loader,persist){
+  const key=hashKey(rawKey);
+  const now=Date.now();
+  const memo=apiMemo.get(key);
+  if(memo&&now-memo.t<API_FRESH_MS) return memo.promise.then(cloneJson);
+  const start=()=>{
+    const time=Date.now();
+    const promise=loader().then(data=>{ if(persist) storeApiResponse(key,data,time); return data; });
+    apiMemo.set(key,{t:time,promise});
+    promise.catch(()=>{ if(apiMemo.get(key)&&apiMemo.get(key).promise===promise) apiMemo.delete(key); });
+    return promise;
+  };
+  if(persist&&!memo){
+    const saved=readStoredApiResponse(key);
+    if(saved&&now-saved.t<API_STALE_MS){
+      apiMemo.set(key,{t:saved.t,promise:Promise.resolve(saved.d)});
+      if(now-saved.t>=API_FRESH_MS) setTimeout(()=>{ start().catch(()=>{}); },1500);
+      return Promise.resolve(cloneJson(saved.d));
+    }
+  }
+  return start().then(cloneJson);
+}
+
 async function tmdbFetch(path,params={}){
   const url=new URL(TMDB_BASE+path);
   url.searchParams.set("language","en-US");
   Object.entries(params).forEach(([key,value])=>url.searchParams.set(key,value));
+  const cacheKey="tmdb:"+path+"?"+url.searchParams.toString();
+  return cachedApi(cacheKey,()=>tmdbFetchNetwork(url),!path.startsWith("search/"));
+}
+async function tmdbFetchNetwork(url){
   const response=await fetch(url.toString(),{headers:{Accept:"application/json",Authorization:"Bearer "+TMDB_TOKEN}});
   const payload=await response.json().catch(()=>({}));
   if(!response.ok){
@@ -308,14 +394,20 @@ async function tmdbFetch(path,params={}){
   return payload;
 }
 
-async function anilistFetch(query,variables){
+function anilistFetch(query,variables){
+  const body=JSON.stringify({query:query.replace(/\s+/g," ").trim(),variables:variables||{}});
+  const isSearch=Boolean(variables&&(variables.search||variables.query));
+  return cachedApi("anilist:"+body,()=>anilistFetchNetwork(body),!isSearch);
+}
+async function anilistFetchNetwork(body){
   const response=await fetch(ANILIST_URL,{
     method:"POST",
     headers:{Accept:"application/json","Content-Type":"application/json"},
-    body:JSON.stringify({query,variables})
+    body
   });
   const payload=await response.json().catch(()=>({}));
-  if(!response.ok) throw new Error("AniList is temporarily unavailable.");
+  if(!response.ok) throw new Error(response.status===429?"AniList is busy right now. Try again in a minute.":"AniList is temporarily unavailable.");
+  if(!payload.data&&payload.errors) throw new Error("AniList could not complete the request.");
   return payload;
 }
 
@@ -1155,13 +1247,36 @@ function clearContinueWatchingProgress(item){
   return removed.length>0;
 }
 
+// TMDB serves every poster in several widths; let the browser pick the smallest one that still
+// looks sharp on this screen instead of always downloading the 500px version.
+const TMDB_POSTER_RE=/^(https:\/\/image\.tmdb\.org\/t\/p\/)w\d+(\/.+)$/;
+const GRID_POSTER_SIZES="(max-width:520px) 46vw, (max-width:850px) 31vw, 19vw";
+const ROW_POSTER_SIZES="160px";
+function setPosterSource(img,url,sizes){
+  if(!url) return;
+  const match=url.match(TMDB_POSTER_RE);
+  if(match){
+    img.srcset=match[1]+"w185"+match[2]+" 185w, "+match[1]+"w342"+match[2]+" 342w, "+match[1]+"w500"+match[2]+" 500w";
+    img.sizes=sizes;
+    img.src=match[1]+"w342"+match[2];
+  }else{
+    img.src=url;
+  }
+}
+function makeStripCard(item){
+  const card=makeCard(item);
+  const poster=card.querySelector("img.poster-image");
+  if(poster&&poster.srcset) poster.sizes="130px";
+  return card;
+}
 function makeCard(item,showBadge=false,removable=false){
   const card=document.createElement("article"); card.className="poster-card";
   const wrap=document.createElement("div"); wrap.className="poster-wrap";
   const img=document.createElement("img"); img.className="poster-image";
-  img.src=item.image||"https://placehold.co/500x750/171923/ffffff?text="+encodeURIComponent(item.title);
-  img.alt=item.title+" poster"; img.loading="lazy";
-  img.onerror=()=>{img.onerror=null;img.src="https://placehold.co/500x750/171923/ffffff?text="+encodeURIComponent(item.title)};
+  setPosterSource(img,item.image,GRID_POSTER_SIZES);
+  if(!item.image) img.src="https://placehold.co/500x750/171923/ffffff?text="+encodeURIComponent(item.title);
+  img.alt=item.title+" poster"; img.loading="lazy"; img.decoding="async";
+  img.onerror=()=>{img.onerror=null;img.removeAttribute("srcset");img.removeAttribute("sizes");img.src="https://placehold.co/500x750/171923/ffffff?text="+encodeURIComponent(item.title)};
   const overlay=document.createElement("div"); overlay.className="poster-overlay";
   const playBtn=document.createElement("button"); playBtn.type="button"; playBtn.className="poster-play-btn"; playBtn.textContent="▶";
   playBtn.setAttribute("aria-label","Play "+item.title);
@@ -1326,16 +1441,22 @@ async function featureTrendingAnime(version){
       const pick=trending.find(result=>result.backdrop_path)||trending[0];
       if(pick) trendingAnimeHero=toItem(pick,"Anime");
     }
-    if(version!==requestVersion||!trendingAnimeHero) return;
+    if(version!==requestVersion||!trendingAnimeHero) return Boolean(trendingAnimeHero);
     renderHero(trendingAnimeHero);
     heroEyebrow.textContent="#1 TRENDING ANIME";
-  }catch{}
+    return true;
+  }catch{ return false; }
 }
 async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()}){
   const version=++requestVersion;
   renderSkeletonCards(grid,10);
   pagination.replaceChildren();
   status.textContent="Loading titles…";
+  // start the home rows and the anime banner right away, alongside the main grid
+  const isHome=page===1&&!query&&!filters.genre&&!filters.year&&!filters.season;
+  const animeHome=view.source==="anilist"&&isHome;
+  renderHomeRows(isHome);
+  const heroReady=animeHome?featureTrendingAnime(version):null;
   try{
     const payload=view.source==="anilist"?await fetchAnimeCatalog(page,query,filters):await fetchTmdbCatalog(view.apiType,page,query,filters);
     if(version!==requestVersion) return;
@@ -1350,8 +1471,8 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
     const items=(payload.results||[]).map(result=>toItem(result));
     grid.replaceChildren();
     items.forEach(item=>grid.append(makeCard(item)));
-    renderHero(items[0]||null);
-    if(view.source==="anilist"&&state.page===1&&!query&&!filters.genre&&!filters.year&&!filters.season) featureTrendingAnime(version);
+    if(heroReady) heroReady.then(ok=>{ if(!ok&&version===requestVersion) renderHero(items[0]||null); });
+    else renderHero(items[0]||null);
     if(payload.total_results===null){
       const filtered=Boolean(filters.genre||filters.year||filters.season);
       status.textContent=!items.length&&state.page===1
@@ -1363,7 +1484,6 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
     if(!items.length){const empty=document.createElement("p");empty.className="empty-state";empty.textContent=query?"No matching titles.":"No titles found on this page.";grid.append(empty);}
     renderPagination();
     updateAddress(state.page,query,filters.genre,filters.year,filters.season);
-    renderHomeRows(state.page===1&&!query&&!filters.genre&&!filters.year&&!filters.season);
   }catch(error){
     if(version!==requestVersion) return;
     status.textContent=error.message||"Could not load titles. Try again.";
@@ -1371,7 +1491,6 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
     const retry=document.createElement("button"); retry.className="load-more"; retry.type="button"; retry.textContent="Retry";
     retry.addEventListener("click",()=>loadCatalog(page,query,filters));
     pagination.replaceChildren(retry);
-    renderHomeRows(false);
   }
 }
 
@@ -1537,6 +1656,8 @@ function buildRow(titleText,items,id,removable=false){
   const strip=document.createElement("div"); strip.className="content-row-strip";
   items.forEach(item=>{
     const card=makeCard(item,true,removable);
+    const poster=card.querySelector("img.poster-image");
+    if(poster&&poster.srcset) poster.sizes=ROW_POSTER_SIZES;
     if(item.resumeSelection) card.addEventListener("click",event=>{
       if(event.target.closest(".poster-bookmark-btn")) return;
     },{capture:true});
@@ -1547,6 +1668,14 @@ function buildRow(titleText,items,id,removable=false){
   return section;
 }
 
+function makeSkeletonRow(){
+  const placeholder=document.createElement("section"); placeholder.className="content-row is-loading";
+  const title=document.createElement("div"); title.className="content-row-title skeleton-title";
+  const strip=document.createElement("div"); strip.className="content-row-strip";
+  renderSkeletonCards(strip,7);
+  placeholder.append(title,strip);
+  return placeholder;
+}
 async function renderHomeRows(active){
   const version=++rowsVersion;
   if(!active){
@@ -1557,51 +1686,50 @@ async function renderHomeRows(active){
   }
   homeRowsRendering=true;
   homeRows.hidden=false;
-  const placeholder=document.createElement("section"); placeholder.className="content-row";
-  const placeholderStrip=document.createElement("div"); placeholderStrip.className="content-row-strip";
-  renderSkeletonCards(placeholderStrip,6);
-  placeholder.append(placeholderStrip);
-  homeRows.replaceChildren(placeholder);
 
-  const sections=[];
-
-  try{
+  // Every row gets a slot in its final position straight away, all the downloads start at the
+  // same time, and each row appears the moment its own data arrives (instead of one after another).
+  const slots=[];
+  const addSlot=(loader,skeleton)=>{
+    const holder=skeleton?makeSkeletonRow():document.createElement("div");
+    if(!skeleton) holder.hidden=true;
+    slots.push({holder,loader});
+  };
+  const hasProgress=Object.keys(progress).length>0;
+  addSlot(async()=>{
     const continueItems=await buildContinueWatchingItems();
-    if(version!==rowsVersion) return;
     const row=buildRow("Continue Watching",continueItems.map(item=>({...item,_resume:item.resumeSelection})),"rowContinue",true);
-    if(row) sections.push(row);
-  }catch{}
-
-  const listItems=Object.values(watchlist).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
-  const listRow=buildRow("My List",listItems,"rowMyList");
-  if(listRow) sections.push(listRow);
-
-  try{
-    const becauseRows=await buildBecauseYouWatchedRows(view.type,2);
-    if(version!==rowsVersion) return;
-    sections.push(...becauseRows);
-  }catch{}
-
-  try{
+    return row?[row]:[];
+  },hasProgress);
+  addSlot(async()=>{
+    const listItems=Object.values(watchlist).sort((a,b)=>(b.addedAt||0)-(a.addedAt||0));
+    const row=buildRow("My List",listItems,"rowMyList");
+    return row?[row]:[];
+  },false);
+  addSlot(()=>buildBecauseYouWatchedRows(view.type,2),recentlyWatchedIds(view.type).length>0);
+  addSlot(async()=>{
     const trendingRaw=view.source==="anilist"?await fetchAnimeRow({sort:["TRENDING_DESC"]}):await fetchTmdbRow("trending/"+view.apiType+"/week",{});
-    if(version!==rowsVersion) return;
-    const trendingRow=buildRow("Trending Now",trendingRaw.map(result=>toItem(result,view.type)));
-    if(trendingRow) sections.push(trendingRow);
-  }catch{}
+    const row=buildRow("Trending Now",trendingRaw.map(result=>toItem(result,view.type)));
+    return row?[row]:[];
+  },true);
+  GENRES[viewKey].slice(0,4).forEach(genreDef=>addSlot(async()=>{
+    const raw=view.source==="anilist"
+      ?await fetchAnimeRow({genre:genreDef.id,sort:["POPULARITY_DESC"]})
+      :await fetchTmdbRow("discover/"+view.apiType,{with_genres:String(genreDef.id),sort_by:"popularity.desc"});
+    const row=buildRow(genreDef.label,raw.map(result=>toItem(result,view.type)));
+    return row?[row]:[];
+  },true));
 
-  for(const genreDef of GENRES[viewKey].slice(0,4)){
-    try{
-      const raw=view.source==="anilist"
-        ?await fetchAnimeRow({genre:genreDef.id,sort:["POPULARITY_DESC"]})
-        :await fetchTmdbRow("discover/"+view.apiType,{with_genres:String(genreDef.id),sort_by:"popularity.desc"});
-      if(version!==rowsVersion) return;
-      const genreRow=buildRow(genreDef.label,raw.map(result=>toItem(result,view.type)));
-      if(genreRow) sections.push(genreRow);
-    }catch{}
-  }
+  homeRows.replaceChildren(...slots.map(slot=>slot.holder));
+  await Promise.all(slots.map(async slot=>{
+    let rows=[];
+    try{ rows=await slot.loader(); }catch{}
+    if(version!==rowsVersion) return;
+    if(rows&&rows.length) slot.holder.replaceWith(...rows);
+    else slot.holder.remove();
+  }));
 
   if(version!==rowsVersion) return;
-  homeRows.replaceChildren(...sections);
   homeRowsRendering=false;
   if(homeRowsNeedRefresh){ homeRowsNeedRefresh=false; refreshPersonalRows(true,true); }
 }
@@ -1939,7 +2067,7 @@ async function loadMoreLikeThis(item){
   try{
     const related=await fetchRelatedItems(item);
     if(related.length){
-      related.forEach(relatedItem=>moreLikeThisStrip.append(makeCard(relatedItem)));
+      related.forEach(relatedItem=>moreLikeThisStrip.append(makeStripCard(relatedItem)));
       moreLikeThis.hidden=false;
       const wrapper=wrapRowScroller(moreLikeThisStrip);
       requestAnimationFrame(()=>wrapper._updateArrows&&wrapper._updateArrows());
@@ -1954,7 +2082,7 @@ async function loadInfoMoreLikeThis(item,version){
     infoMoreLikeThisStrip.replaceChildren();
     infoMoreLikeThisStrip.scrollLeft=0;
     if(related.length){
-      related.forEach(relatedItem=>infoMoreLikeThisStrip.append(makeCard(relatedItem)));
+      related.forEach(relatedItem=>infoMoreLikeThisStrip.append(makeStripCard(relatedItem)));
       infoMoreLikeThis.hidden=false;
       const wrapper=wrapRowScroller(infoMoreLikeThisStrip);
       requestAnimationFrame(()=>wrapper._updateArrows&&wrapper._updateArrows());
@@ -2489,20 +2617,23 @@ async function buildBecauseYouWatchedRows(type,maxRows){
   const watched=recentlyWatchedIds(type);
   const watchedSet=new Set(watched);
   const rows=[];
-  for(const seedId of watched.slice(0,maxRows+2)){
+  const lookups=watched.slice(0,maxRows+2).map(seedId=>{
+    const cacheKey=type+":"+seedId;
+    if(!becauseCache[cacheKey]){
+      becauseCache[cacheKey]=Promise.all([fetchItemDetails(type,seedId),fetchRecommendationsFor(type,seedId)])
+        .catch(error=>{ delete becauseCache[cacheKey]; throw error; });
+    }
+    return becauseCache[cacheKey].catch(()=>null);
+  });
+  for(const lookup of lookups){
     if(rows.length>=maxRows) break;
-    try{
-      const cacheKey=type+":"+seedId;
-      if(!becauseCache[cacheKey]){
-        becauseCache[cacheKey]=Promise.all([fetchItemDetails(type,seedId),fetchRecommendationsFor(type,seedId)])
-          .catch(error=>{ delete becauseCache[cacheKey]; throw error; });
-      }
-      const [seed,recommendations]=await becauseCache[cacheKey];
-      const items=recommendations.filter(result=>!watchedSet.has(String(result.id))).slice(0,16).map(result=>toItem(result,type));
-      if(items.length<4) continue;
-      const row=buildRow("Because you watched "+seed.title,items,"rowBecause"+rows.length);
-      if(row) rows.push(row);
-    }catch{}
+    const found=await lookup;
+    if(!found) continue;
+    const [seed,recommendations]=found;
+    const items=recommendations.filter(result=>!watchedSet.has(String(result.id))).slice(0,16).map(result=>toItem(result,type));
+    if(items.length<4) continue;
+    const row=buildRow("Because you watched "+seed.title,items,"rowBecause"+rows.length);
+    if(row) rows.push(row);
   }
   return rows;
 }
@@ -3035,13 +3166,27 @@ function myAnimeIds(){
 }
 async function fetchAiringSchedule(fromMs,toMs){
   const query=`query($page:Int,$from:Int,$to:Int){Page(page:$page,perPage:50){pageInfo{hasNextPage} airingSchedules(airingAt_greater:$from,airingAt_lesser:$to,sort:[TIME]){episode airingAt media{id title{english romaji} coverImage{large} bannerImage startDate{year} genres episodes isAdult popularity format relations{edges{relationType node{id}}}}}}}`;
-  const out=[];
-  for(let page=1;page<=10;page++){
-    const payload=await anilistFetch(query,{page,from:Math.floor(fromMs/1000)-1,to:Math.floor(toMs/1000)});
+  const vars={from:Math.floor(fromMs/1000)-1,to:Math.floor(toMs/1000)};
+  const loadPage=async page=>{
+    const payload=await anilistFetch(query,{page,...vars});
     const data=payload.data&&payload.data.Page;
     if(!data) throw new Error("AniList is temporarily unavailable.");
-    out.push(...(data.airingSchedules||[]));
-    if(!data.pageInfo||!data.pageInfo.hasNextPage) break;
+    return data;
+  };
+  // a week is usually 5-6 pages: grab them three at a time instead of one after another
+  const out=[];
+  let page=1;
+  while(page<=10){
+    const batch=page===1?[1]:[page,page+1,page+2].filter(number=>number<=10);
+    const results=await Promise.all(batch.map(number=>loadPage(number).catch(error=>number===batch[0]?Promise.reject(error):null)));
+    let more=true;
+    for(const data of results){
+      if(!data){ more=false; break; }
+      out.push(...(data.airingSchedules||[]));
+      if(!data.pageInfo||!data.pageInfo.hasNextPage){ more=false; break; }
+    }
+    if(!more) break;
+    page+=batch.length;
   }
   return out;
 }
