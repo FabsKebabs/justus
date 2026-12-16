@@ -1787,7 +1787,7 @@ async function renderHomeRows(active){
     const row=buildRow("My List",listItems,"rowMyList");
     return row?[row]:[];
   },false);
-  addSlot(()=>buildBecauseYouWatchedRows(view.type,2),recentlyWatchedIds(view.type).length>0);
+  addSlot(()=>buildBecauseYouWatchedRows(view.type,2),recentlyWatchedIds(view.type,true).length>0);
   addSlot(()=>buildPairHomeRow(view.type),false);
   addSlot(async()=>{
     const trendingRaw=view.source==="anilist"?await fetchAnimeRow({sort:["TRENDING_DESC"]}):await fetchTmdbRow("trending/"+view.apiType+"/week",{});
@@ -2683,12 +2683,25 @@ async function fetchShowAvatarGroups(query){
 // =====================================================================
 // "Because you watched X" — recommendation rows seeded from what you've actually watched
 // =====================================================================
-function recentlyWatchedIds(type){
+// Did you actually finish it? The player reports how far in you are and how long it is, so
+// 85% through counts (nobody has to sit through the credits). If the length is unknown, fall
+// back to a long stretch: 70 min of a movie or 15 min of an episode.
+function finishedWatching(row,isMovie){
+  if(!row) return false;
+  if(row.completed===true) return true;
+  const position=Number(row.position)||0, duration=Number(row.duration)||0;
+  if(duration>0) return position/duration>=0.85;
+  return position>=(isMovie?70*60:15*60);
+}
+// titles you've watched, most recent first. finishedOnly: just the ones you got through (a
+// movie finished, or at least one episode of a show finished)
+function recentlyWatchedIds(type,finishedOnly=false){
   const prefix=type==="Movie"?"movie":type==="TV"?"tv":"anime";
   const latest={};
   Object.keys(progress).forEach(key=>{
     const match=key.match(/^(movie|tv|anime):(\d+):(play|s\d+e\d+|ep\d+)$/);
     if(!match||match[1]!==prefix) return;
+    if(finishedOnly&&!finishedWatching(progress[key],match[1]==="movie")) return;
     const ts=Number((progress[key]||{}).ts)||0;
     if(!(match[2] in latest)||ts>latest[match[2]]) latest[match[2]]=ts;
   });
@@ -2705,8 +2718,8 @@ async function fetchRecommendationsFor(type,id){
 }
 const becauseCache={};
 async function buildBecauseYouWatchedRows(type,maxRows){
-  const watched=recentlyWatchedIds(type);
-  const watchedSet=new Set(watched);
+  const watched=recentlyWatchedIds(type,true);            // only things you finished
+  const watchedSet=new Set(recentlyWatchedIds(type));   // but never suggest anything you've started
   const rows=[];
   const lookups=watched.slice(0,maxRows+2).map(seedId=>{
     const cacheKey=type+":"+seedId;
