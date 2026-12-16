@@ -4023,7 +4023,7 @@ if(adminAccountForm) adminAccountForm.addEventListener("submit",async event=>{
   const button=document.querySelector("#adminCreateBtn");
   button.disabled=true; adminAccountSay("");
   try{
-    if(await window.weflixAuth.nameTaken(username)){ adminAccountSay("“"+username+"” is already taken."); return; }
+    if(await window.weflixAuth.nameTaken(username,{ignoreOldList:true})){ adminAccountSay("“"+username+"” already has an account."); return; }
     await window.weflixAuth.createAccount(username,password);
     adminAccountForm.reset();
     adminAccountSay("Done — "+username+" can log in now.",true);

@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261216235311">
+  <link rel="stylesheet" href="/style.css?v=20261216235959">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -600,8 +600,12 @@
           const legacy = await legacyAccounts();
           return Object.keys(legacy).find(name => name.toLowerCase() === key) || null;
         },
-        async nameTaken(name){
+        // Is a username in use by a secure login? For renames (not admin-created accounts) names in
+        // the old list also count, since those people's lists and progress still live under them;
+        // the admin re-creating someone with their old name is exactly how they get it back.
+        async nameTaken(name, options){
           try{ const snap = await getDoc(doc(db,"logins",nameKey(name))); if(snap.exists() && (!auth.currentUser || snap.data().uid !== auth.currentUser.uid)) return true; }catch(e){}
+          if(options && options.ignoreOldList) return false;
           const legacy = await legacyAccounts();
           return Object.keys(legacy).some(key => key.toLowerCase() === nameKey(name));
         },
@@ -842,6 +846,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261216235311"></script>
+  <script src="/script.js?v=20261216235959"></script>
 </body>
 </html>
