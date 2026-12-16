@@ -1044,7 +1044,10 @@ function ensurePlayerExtras(){
   }
 }
 function loadPlayerServer(server){
-  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="direct"&&directSourceFor(activeItem)?"direct":"main";
+  if(!activeItem)return; ensurePlayerExtras();
+  // In a room, a Direct embed page can't be synced (its position can't be read), so it plays on Main.
+  const directOk=directSourceFor(activeItem)&&!(room&&directSourceKind(directSourceEntry(activeItem))!=="video");
+  activePlayerServer=server==="direct"&&directOk?"direct":"main";
   playerFrameWrap.hidden=false; playerServerChooser.hidden=!directSourceFor(activeItem)||Boolean(room&&!room.isHost); renderServerChoices(activeItem);
   // watch together works on Main and on Direct video files (not on Direct embed pages)
   watchTogetherControl.hidden=activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))!=="video"; hideUnavailable(); armLoadingSpinner();
@@ -3147,6 +3150,10 @@ async function createRoom(){
     });
     await enterRoom(code,true);
     if(mine) room.myState=mine;
+    // the server picker was drawn before the room existed: redraw it for room rules, and move off a
+    // Direct embed (can't be synced) onto the main server
+    if(activePlayerServer==="direct"&&roomServerNow()!=="direct") loadPlayerServer("main");
+    else if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
     addRoomSystemLine("Room created. You're the host — when you play, pause or skip, everyone follows. Copy the invite link and send it.");
   }catch{
     setIcon(watchTogetherBtn,"users","Couldn't start a room — try again");
