@@ -3979,7 +3979,7 @@ function whenSocialReady(){
   return new Promise(resolve=>{
     if(social.ready) return resolve(true);
     social.readyWaiters.push(resolve);
-    setTimeout(()=>resolve(social.ready),4000);
+    setTimeout(()=>resolve(social.ready),8000);
   });
 }
 
@@ -4045,14 +4045,23 @@ function onFriendsChanged(raw){
     if(social.pairUnsubs[pair]) return;
     social.pairUnsubs[pair]=window.weflixSocial.watchOurList(pair,items=>{
       social.lists[pair]=sanitizeOurList(items);
+      markSocialReady();
       renderSocialViews();
       refreshInfoOursButton();
     });
   });
-  if(!social.ready){ social.ready=true; social.readyWaiters.splice(0).forEach(resolve=>resolve(true)); }
+  markSocialReady();
   updateFriendsBadge();
   renderSocialViews();
   refreshInfoOursButton();
+}
+// "ready" once the friends list and every shared list have arrived at least once
+function markSocialReady(){
+  if(social.ready) return;
+  const pairs=friendNames().map(name=>pairIdFor(social.user,name));
+  if(pairs.some(pair=>!social.lists[pair])) return;
+  social.ready=true;
+  social.readyWaiters.splice(0).forEach(resolve=>resolve(true));
 }
 function sanitizeOurList(raw){
   const out={};
