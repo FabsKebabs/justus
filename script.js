@@ -1,1 +1,1 @@
-// PLACEHOLDER - the real content is the full edited script.js from the local artifacts/script.js which contains the three carefully scoped changes to the room/player logic
+// TEMPORARY - original will be restored and fixed properly
