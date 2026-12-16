@@ -899,7 +899,7 @@ const directPlayer=document.querySelector("#directPlayer");
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
 const watchTogetherControl=document.querySelector("#watchTogetherBtn");
-let activePlayerServer="main",playerSizeToggle=null;
+let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
 // ---- Direct sources (admin-managed) ----
 // Some licensed movies (Creative Commons / freely distributed ones, say) never get scraped
 // into embed catalogs like the main server's because there's nothing to pirate — the scraper has no source for
@@ -965,12 +965,46 @@ withDirectSources(store=>{
   store.watch(raw=>{
     directSources={...directSources,...normalizeDirectSources(raw)};
     renderAdminSourceList();
+    refreshServerChooser();
   });
 });
 function stopDirectPlayer(){ directPlayer.pause(); directPlayer.removeAttribute("src"); directPlayer.load(); directPlayer.hidden=true; }
 function stopMainFrame(){ frame.src="about:blank"; frame.hidden=true; }
 function stopEmbedFrame(){ embedFrame.src="about:blank"; embedFrame.hidden=true; }
 function stopAllPlayers(){ stopMainFrame(); stopEmbedFrame(); stopDirectPlayer(); }
+// Titles with a Direct source get a picker: Main server or Direct. It stays above the player after
+// a choice (with the active one highlighted) so people can switch without closing the player.
+function serverOptionsFor(item){
+  const options=[["main","Main server"]];
+  if(directSourceFor(item)) options.push(["direct","Direct"]);
+  return options;
+}
+function renderServerChoices(item){
+  if(!playerServerChooser) return;
+  const choices=playerServerChooser.querySelector(".player-server-options");
+  choices.replaceChildren();
+  serverOptionsFor(item).forEach(([server,label])=>{
+    const button=document.createElement("button"); button.type="button"; button.className="player-server-option"; button.textContent=label;
+    const playing=!playerFrameWrap.hidden&&server===activePlayerServer;
+    if(playing){ button.classList.add("is-active"); button.setAttribute("aria-pressed","true"); }
+    button.addEventListener("click",()=>loadPlayerServer(server)); choices.append(button);
+  });
+}
+// Called when the shared Direct list changes (live, or from the admin panel) while a player is open.
+function refreshServerChooser(){
+  if(!playerServerChooser||!activeItem||!modal.classList.contains("open")) return;
+  if(!directSourceFor(activeItem)){
+    // its Direct source was removed: drop the picker, and fall back to the main server if on Direct
+    playerServerChooser.hidden=true;
+    if(activePlayerServer==="direct"||playerFrameWrap.hidden) loadPlayerServer("main");
+    return;
+  }
+  if(!room){ playerServerChooser.hidden=false; renderServerChoices(activeItem); }
+}
+function showPlayerServerChooser(){
+  ensurePlayerExtras(); activePlayerServer="main"; stopAllPlayers(); playerFrameWrap.hidden=true;
+  renderServerChoices(activeItem); playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
+}
 function serverUrlFor(server,item){
   if(server==="direct"){
     const entry=directSourceEntry(item);
@@ -980,6 +1014,15 @@ function serverUrlFor(server,item){
   return anthraUrl(item,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
 }
 function ensurePlayerExtras(){
+  if(!playerServerChooser){
+    playerServerChooser=document.createElement("div");
+    playerServerChooser.className="player-server-chooser";
+    playerServerChooser.setAttribute("aria-label","Choose a playback server");
+    playerServerChooser.hidden=true;
+    const heading=document.createElement("p"); heading.textContent="Choose a server";
+    const choices=document.createElement("div"); choices.className="player-server-options";
+    playerServerChooser.append(heading,choices); playerFrameWrap.before(playerServerChooser);
+  }
   if(!playerSizeToggle){
     playerSizeToggle=document.createElement("button"); playerSizeToggle.type="button"; playerSizeToggle.className="player-size-toggle"; playerSizeToggle.textContent="Expand player";
     playerSizeToggle.addEventListener("click",()=>{
@@ -989,8 +1032,8 @@ function ensurePlayerExtras(){
   }
 }
 function loadPlayerServer(server){
-  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="direct"?"direct":"main";
-  playerFrameWrap.hidden=false; watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
+  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="direct"&&directSourceFor(activeItem)?"direct":"main";
+  playerFrameWrap.hidden=false; playerServerChooser.hidden=!directSourceFor(activeItem)||Boolean(room); renderServerChoices(activeItem); watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
   stopAllPlayers();
   if(activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))==="embed"){
     embedFrame.hidden=false; embedFrame.src=serverUrlFor("direct",activeItem);
@@ -2453,8 +2496,8 @@ function openPlayer(item,selection={}){
   ensurePlayerExtras();
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
-  if(directSourceFor(item)&&!room) loadPlayerServer("direct");
-  else{playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
+  if(directSourceFor(item)&&!room) showPlayerServerChooser();
+  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
@@ -2472,7 +2515,7 @@ function closePlayer(){
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
-  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); stopAllPlayers(); frame.hidden=false; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); stopAllPlayers(); frame.hidden=false; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
   updateRoomPill();
 }
 
@@ -3810,6 +3853,7 @@ function renderAdminSourceList(){
         store.remove(tmdbId).then(()=>{
           delete directSources[Number(tmdbId)];
           renderAdminSourceList();
+          refreshServerChooser();
         }).catch(()=>adminShowMessage("Couldn't remove that — check your connection and try again."));
       });
     });
@@ -3886,6 +3930,7 @@ if(adminSourceForm) adminSourceForm.addEventListener("submit",async event=>{
     const entry={url,kind,title:picked.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
     store.set(picked.id,entry).then(()=>{
       directSources[Number(picked.id)]=entry;
+      refreshServerChooser();
       adminShowMessage(kind==="video"?"Saved as a video file — everyone will see a Direct option for this title.":"Saved as an embed — everyone will see a Direct option for this title. Test it once: some sites refuse to be shown inside other sites.",true);
       renderAdminSourceList();
     }).catch(()=>adminShowMessage("Couldn't save — check your connection and try again."));
