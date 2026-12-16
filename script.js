@@ -4000,6 +4000,7 @@ function stopSocial(){
   Object.values(social.pairUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
   Object.values(social.profileUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
   clearInterval(social.touchTimer);
+  // (readyWaiters are kept: the home page may already be waiting for the next login's data)
   Object.assign(social,{user:null,started:false,friends:{},profiles:{},lists:{},unsubs:[],pairUnsubs:{},profileUnsubs:{},touchTimer:null,ready:false,together:{},recorded:{},pendingRates:[],recCache:{},knownIncoming:null});
   updateFriendsBadge();
 }
@@ -4062,6 +4063,18 @@ function markSocialReady(){
   if(pairs.some(pair=>!social.lists[pair])) return;
   social.ready=true;
   social.readyWaiters.splice(0).forEach(resolve=>resolve(true));
+  // home rows already drawn without the "Picked for you & …" row → add it now
+  setTimeout(addPairRowIfMissing,300);
+}
+async function addPairRowIfMissing(){
+  if(!view.type||homeRows.hidden||!homeRows.children.length||document.querySelector("#rowPairPicks")) return;
+  const version=rowsVersion;
+  try{
+    const rows=await buildPairHomeRow(view.type);
+    if(version!==rowsVersion||!rows.length||document.querySelector("#rowPairPicks")) return;
+    const anchor=homeRows.querySelector(".content-row:not(#rowContinue):not(#rowMyList):not([id^='rowBecause'])");
+    if(anchor) anchor.before(...rows); else homeRows.append(...rows);
+  }catch{}
 }
 function sanitizeOurList(raw){
   const out={};
