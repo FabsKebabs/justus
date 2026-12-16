@@ -979,8 +979,17 @@ function stopAllPlayers(){ stopMainFrame(); stopEmbedFrame(); stopDirectPlayer()
 // a choice (with the active one highlighted) so people can switch without closing the player.
 function serverOptionsFor(item){
   const options=[["main","Main server"]];
-  if(directSourceFor(item)) options.push(["direct","Direct"]);
+  // in a room, Direct is offered only when it's a video file — an embed page can't be synced
+  if(directSourceFor(item)&&!(room&&directSourceKind(directSourceEntry(item))!=="video")) options.push(["direct","Direct"]);
   return options;
+}
+// The server a room is on: Direct only when the host is playing a Direct *video file* (we can read
+// and control its position); everything else plays on the main server.
+function roomServerNow(){
+  return activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))==="video"?"direct":"main";
+}
+function roomServerFor(data){
+  return data&&data.playback&&data.playback.server==="direct"&&directSourceKind(directSourceEntry(data.item))==="video"?"direct":"main";
 }
 function renderServerChoices(item){
   if(!playerServerChooser) return;
@@ -1036,7 +1045,9 @@ function ensurePlayerExtras(){
 }
 function loadPlayerServer(server){
   if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="direct"&&directSourceFor(activeItem)?"direct":"main";
-  playerFrameWrap.hidden=false; playerServerChooser.hidden=!directSourceFor(activeItem)||Boolean(room); renderServerChoices(activeItem); watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
+  playerFrameWrap.hidden=false; playerServerChooser.hidden=!directSourceFor(activeItem)||Boolean(room&&!room.isHost); renderServerChoices(activeItem);
+  // watch together works on Main and on Direct video files (not on Direct embed pages)
+  watchTogetherControl.hidden=activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))!=="video"; hideUnavailable(); armLoadingSpinner();
   stopAllPlayers();
   if(activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))==="embed"){
     embedFrame.hidden=false; embedFrame.src=serverUrlFor("direct",activeItem);
@@ -1046,8 +1057,15 @@ function loadPlayerServer(server){
   }else{
     frame.hidden=false; frame.src=serverUrlFor("main",activeItem);
   }
+  // host switched server mid-room: tell everyone (they wait until this player reports)
+  if(room&&room.isHost){ room.published=null; room.myState=null; publishPlayback(null,true,true); }
 }
 directPlayer.addEventListener("loadeddata",hideLoadingSpinner);
+// Direct video files report their position to the room like the main player does.
+["play","pause","seeked","timeupdate"].forEach(type=>directPlayer.addEventListener(type,()=>{
+  if(!room||activePlayerServer!=="direct"||directPlayer.hidden||!directPlayer.getAttribute("src")) return;
+  roomReportState({currentTime:directPlayer.currentTime,paused:directPlayer.paused,direct:true});
+}));
 directPlayer.addEventListener("error",()=>{ if(activePlayerServer==="direct") showUnavailable(); });
 const kind=document.querySelector("#playerKind");
 const episodeBrowser=document.querySelector("#episodeBrowser");
@@ -2494,7 +2512,7 @@ function openPlayer(item,selection={}){
   ensurePlayerExtras();
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
-  if(directSourceFor(item)&&!room) showPlayerServerChooser();
+  if(directSourceFor(item)&&(!room||room.isHost)) showPlayerServerChooser();
   else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
@@ -2950,7 +2968,8 @@ async function buildBecauseYouWatchedRows(type,maxRows){
 // =====================================================================
 // Bump when a change makes rooms incompatible with older copies of the site. Rooms made before
 // this existed: ones with a playback record are version 2; older ones (countdown-style) are 1.
-const ROOM_PROTOCOL=2;
+// 3: rooms follow the host's server (Main or a Direct video file).
+const ROOM_PROTOCOL=3;
 const ROOM_MEMBER_INTERVAL=5000;   // how often each person's position is shared
 const ROOM_HOST_INTERVAL=4000;     // how often the host re-sends playback while playing
 const ROOM_HEARTBEAT=15000;
@@ -3042,6 +3061,7 @@ function sanitizePlayback(playback){
     pos:Number.isFinite(pos)&&pos>=0&&pos<100000?pos:null,
     paused:playback.paused!==false,
     browsing:playback.browsing===true,
+    server:playback.server==="direct"?"direct":"main",
     seq:Number.isInteger(Number(playback.seq))?Number(playback.seq):0
   };
 }
@@ -3122,7 +3142,7 @@ async function createRoom(){
     const mine=room&&room.myState;
     await rooms.create(code,{
       code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection,
-      playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,browsing:false,seq:1,sentAt:now},
+      playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,browsing:false,server:roomServerNow(),seq:1,sentAt:now},
       syncSeq:0,kicked:{},muted:{},protocol:ROOM_PROTOCOL
     });
     await enterRoom(code,true);
@@ -3191,7 +3211,7 @@ async function leaveRoom(){
   clearInterval(left.cueTimer);
   hideRoomPanel();
   // a guest whose player was on hold gets it back where they were
-  if(!left.isHost&&!left.guestLoaded&&activeItem&&modal.classList.contains("open")){
+  if(!left.isHost&&!left.guestLoaded&&activePlayerServer!=="direct"&&activeItem&&modal.classList.contains("open")){
     const pos=left.myState?left.myState.pos:(left.data&&left.data.playback&&left.data.playback.pos)||0;
     reloadPlayerAt(pos);
   }
@@ -3302,7 +3322,7 @@ function hostStepAway(){
   room.published=null;
   room.myKey="";
   room.myState=null;
-  window.weflixRooms.update(room.code,{playback:{key:roomKeyFor(activeItem,currentSelection()),pos:pos==null?null:Math.round(pos*10)/10,paused:true,browsing:true,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+  window.weflixRooms.update(room.code,{playback:{key:roomKeyFor(activeItem,currentSelection()),pos:pos==null?null:Math.round(pos*10)/10,paused:true,browsing:true,server:roomServerNow(),seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
   window.weflixRooms.setMember(room.code,room.user,{pos:null,paused:true,ts:now,key:"",seen:now}).catch(()=>{});
 }
 const roomPill=document.querySelector("#roomPill");
@@ -3345,7 +3365,7 @@ function publishPlayback(pos,paused,discontinuity){
   if(discontinuity) room.publishSeq++;
   const key=roomKeyFor(activeItem,currentSelection());
   room.published={key,pos,paused,at:now};
-  window.weflixRooms.update(room.code,{playback:{key,pos:pos==null?null:Math.round(pos*10)/10,paused,browsing:false,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+  window.weflixRooms.update(room.code,{playback:{key,pos:pos==null?null:Math.round(pos*10)/10,paused,browsing:false,server:roomServerNow(),seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
 }
 // called whenever this device starts a title or changes episode
 function roomAfterLocalNav(){
@@ -3362,7 +3382,7 @@ function roomAfterLocalNav(){
   if(room.isHost){
     room.publishSeq++;
     room.published={key,pos:null,paused:true,at:now};
-    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),playback:{key,pos:null,paused:true,browsing:false,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),playback:{key,pos:null,paused:true,browsing:false,server:roomServerNow(),seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
     addRoomSystemLine("Everyone's switching to "+describeSelection(activeItem,currentSelection())+".");
   }else if(room.data&&room.data.item&&key!==roomKeyFor(room.data.item,room.data.selection)){
     showRoomHint(room.data.host+" is in control of what plays — taking you back.",5000);
@@ -3376,9 +3396,9 @@ function roomReportState(message){
   const pos=Math.max(0,Number(message.currentTime)||0);
   const paused=Boolean(message.paused);
   const now=Date.now();
-  const firstAfterLoad=!room.isHost&&room.loadTarget!=null&&!paused;
+  const firstAfterLoad=!message.direct&&!room.isHost&&room.loadTarget!=null&&!paused;
   room.myState={pos,paused,at:now};
-  if(!room.isHost&&!paused&&!room.startedSinceLoad&&room.guestLoaded){
+  if(!message.direct&&!room.isHost&&!paused&&!room.startedSinceLoad&&room.guestLoaded){
     room.startedSinceLoad=true;
     // started on its own within a few seconds of loading → this device can auto-start
     if(!room.cueAt&&now-room.lastGuestLoad<7000&&room.autoplay!==true) rememberAutoplay(true);
@@ -3436,18 +3456,22 @@ function showRoomOverlay(iconName,text,reason){
   roomOverlay.classList.remove("is-cue");
   setIcon(roomOverlayIcon,iconName);
   roomOverlayText.textContent=text;
-  roomOverlay.classList.toggle("is-solid",reason!=="starting");
+  roomOverlay.classList.toggle("is-solid",reason!=="starting"&&reason!=="tap");
+  roomOverlay.classList.toggle("is-tap",reason==="tap");
   roomOverlay.hidden=false;
 }
 function hideRoomOverlay(){
   roomOverlay.hidden=true;
-  roomOverlay.classList.remove("is-solid","is-cue");
+  roomOverlay.classList.remove("is-solid","is-cue","is-tap");
   if(room) room.holdReason="";
 }
 // put the guest's player on hold (it can't be paused from outside, so it's unloaded)
 function holdGuestPlayer(reason,pos){
   if(!room||room.isHost) return;
   if(frame.src&&frame.src!=="about:blank") frame.src="about:blank";
+  if(!directPlayer.paused) directPlayer.pause();
+  if(playerServerChooser) playerServerChooser.hidden=true;
+  playerFrameWrap.hidden=false;
   stopCue();
   room.guestLoaded=false;
   room.loadTarget=null;
@@ -3535,6 +3559,9 @@ function guestTick(){
     holdGuestPlayer("waiting");
     return;
   }
+  // 2. be on the same server as the host
+  if(roomServerFor(data)==="direct"){ guestFollowDirect(data); return; }
+  if(activePlayerServer==="direct"){ stopDirectPlayer(); activePlayerServer="main"; frame.hidden=false; room.guestLoaded=false; }
   const pb=hostPlayback();
   // 2. host hasn't started yet, or is paused → hold
   if(!pb||pb.paused){
@@ -3581,8 +3608,45 @@ function guestTick(){
     loadGuestAt(target,"drift");
   }
 }
+// Guests following a host on a Direct video file: same file, kept in step directly (seek/play/pause).
+function seekDirect(pos){ try{ directPlayer.currentTime=Math.max(0,pos); }catch{} }
+function guestFollowDirect(data,force){
+  const url=directSourceFor(data.item);
+  if(activePlayerServer!=="direct"||directPlayer.hidden||directPlayer.getAttribute("src")!==url){
+    stopMainFrame(); stopEmbedFrame(); stopCue();
+    if(playerServerChooser) playerServerChooser.hidden=true;
+    playerFrameWrap.hidden=false; activePlayerServer="direct";
+    directPlayer.hidden=false; directPlayer.src=url; directPlayer.load();
+    hideUnavailable();
+  }
+  room.guestLoaded=true;
+  const pb=hostPlayback();
+  if(!pb||pb.paused){
+    if(!directPlayer.paused) directPlayer.pause();
+    if(pb&&pb.pos!=null&&Math.abs(directPlayer.currentTime-pb.pos)>1) seekDirect(pb.pos);
+    const reason=pb?"paused":"waiting";
+    if(room.holdReason!==reason||(pb&&roomOverlayText.textContent.indexOf(formatClock(pb.pos))<0)){
+      const host=data.host||"the host";
+      if(reason==="paused") showRoomOverlay("pause","Paused by "+host+" at "+formatClock(pb.pos),reason);
+      else showRoomOverlay("hourglass","Waiting for "+host+" to press play",reason);
+    }
+    return;
+  }
+  if(force||Math.abs(directPlayer.currentTime-pb.pos)>2) seekDirect(pb.pos);
+  if(directPlayer.paused){
+    if(room.holdReason==="tap"&&!force) return; // waiting for a tap; don't spam play()
+    directPlayer.play().then(()=>{ if(room&&room.holdReason) hideRoomOverlay(); })
+      .catch(()=>{ if(room) showRoomOverlay("play","Tap to start watching with "+(data.host||"the host"),"tap"); });
+  }else if(room.holdReason) hideRoomOverlay();
+}
+if(roomOverlay) roomOverlay.addEventListener("click",()=>{
+  if(!room||room.holdReason!=="tap"||!room.data) return;
+  hideRoomOverlay();
+  guestFollowDirect(room.data,true); // a real tap, so play() is allowed now
+});
 function guestResyncNow(){
   if(!room||room.isHost) return;
+  if(room.data&&roomServerFor(room.data)==="direct"){ guestFollowDirect(room.data,true); return; }
   const pb=hostPlayback();
   if(!pb){ showRoomHint(room.data?room.data.host+" hasn't pressed play yet.":"Waiting for the host."); return; }
   if(pb.paused){ holdGuestPlayer("paused",pb.pos); return; }

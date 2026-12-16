@@ -805,3 +805,4 @@ nav a{white-space:nowrap}
 .update-banner-close{display:inline-flex;border:0;background:none;color:var(--muted);padding:6px;cursor:pointer;border-radius:6px}
 .update-banner-close:hover{color:#fff;background:#ffffff14}
 .update-banner-close .ico{width:14px;height:14px}
+.room-countdown.is-tap{pointer-events:auto;cursor:pointer}
