@@ -37,6 +37,12 @@ let currentDeviceId=null;
 function loggedInUser(){
   try{ return localStorage.getItem("weflix.auth.v1"); }catch{ return null; }
 }
+// Declared up here (not down by the rest of the direct-sources/admin code) because the
+// auth-gate IIFE below calls isAdminUser() synchronously, on page load, for anyone already
+// logged in — a `const` declared further down the file would still be in its temporal dead
+// zone at that point and throw, crashing the whole script for every returning visitor.
+const ADMIN_USER="Fabs";
+function isAdminUser(){ const user=loggedInUser(); return Boolean(user)&&user.toLowerCase()===ADMIN_USER.toLowerCase(); }
 function logActivity(type,title){
   const user=loggedInUser();
   if(!user||!title) return;
@@ -899,13 +905,11 @@ let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
 // them even though the title/ID is perfectly valid. For those, a chosen TMDB movie can be
 // pointed straight at an official file instead. This list is shared via Firestore (config/
 // directSources) so every account sees the same set; only the admin account can add to it
-// (see ADMIN_USER below) — enforced in the UI only, same "not real security" caveat as the
-// password-override pattern earlier in this file.
+// (see ADMIN_USER near the top of this file) — enforced in the UI only, same "not real
+// security" caveat as the password-override pattern earlier in this file.
 // A raw media file loaded directly in the sandboxed player iframe gets treated as a download
 // and blocked (sandbox has no allow-downloads, deliberately, since the iframe also hosts
 // third-party embeds) — so a direct source plays in its own plain <video> element instead.
-const ADMIN_USER="Fabs";
-function isAdminUser(){ const user=loggedInUser(); return Boolean(user)&&user.toLowerCase()===ADMIN_USER.toLowerCase(); }
 let directSources={10378:{url:"https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4",title:"Big Buck Bunny"}}; // built-in seed; Firestore overlays/extends this
 function directSourceFor(item){ const entry=item&&directSources[Number(item.tmdbId)]; return entry?entry.url:""; }
 function withDirectSources(callback){
