@@ -14,6 +14,9 @@ function setIcon(el,name,text){
   el.replaceChildren(icon(name));
   if(text){ const label=document.createElement("span"); label.textContent=text; el.append(label); }
 }
+// The version this page is running, from index.html's script.js?v=... — compared against the
+// live index.html to spot when a newer version has been deployed (see "Stay up to date" below).
+const RUNNING_VERSION=(()=>{ try{ return new URL(document.currentScript.src).searchParams.get("v")||""; }catch{ return ""; } })();
 // ---- Private access gate ----
 // Logins (username -> password) live in Firebase (Firestore: config/passwords), not here,
 // so they don't sit in plain text in this file on GitHub. To add/remove a person, edit that
@@ -2945,6 +2948,9 @@ async function buildBecauseYouWatchedRows(type,maxRows){
 // host's exact spot when the host plays again. The host can also kick, mute (chat), make
 // someone else host, and re-sync everyone.
 // =====================================================================
+// Bump when a change makes rooms incompatible with older copies of the site. Rooms made before
+// this existed: ones with a playback record are version 2; older ones (countdown-style) are 1.
+const ROOM_PROTOCOL=2;
 const ROOM_MEMBER_INTERVAL=5000;   // how often each person's position is shared
 const ROOM_HOST_INTERVAL=4000;     // how often the host re-sends playback while playing
 const ROOM_HEARTBEAT=15000;
@@ -3117,7 +3123,7 @@ async function createRoom(){
     await rooms.create(code,{
       code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection,
       playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,browsing:false,seq:1,sentAt:now},
-      syncSeq:0,kicked:{},muted:{}
+      syncSeq:0,kicked:{},muted:{},protocol:ROOM_PROTOCOL
     });
     await enterRoom(code,true);
     if(mine) room.myState=mine;
@@ -3165,7 +3171,7 @@ async function enterRoom(code,isHost){
     holdReason:"",tapHintShown:false,hintLockUntil:0,heartbeat:null,ticker:null,memberChips:{},claimingHost:false,firstMembers:true
   };
   showRoomPanel(code);
-  await rooms.setMember(code,user,{user,avatar:avatarFor(user)||null,joinedAt:now,seen:now,leftAt:null,pos:null,paused:true,ts:now,key}).catch(()=>{});
+  await rooms.setMember(code,user,{user,avatar:avatarFor(user)||null,joinedAt:now,seen:now,leftAt:null,pos:null,paused:true,ts:now,key,protocol:ROOM_PROTOCOL}).catch(()=>{});
   if(!room||room.code!==code) return;
   room.unsubs.push(rooms.watchRoom(code,onRoomData));
   room.unsubs.push(rooms.watchMembers(code,onRoomMembers));
@@ -3210,8 +3216,17 @@ function onRoomData(data){
     playback,
     syncSeq:Number(data.syncSeq)||0,
     kicked:cleanUserMap(data.kicked),
-    muted:cleanUserMap(data.muted)
+    muted:cleanUserMap(data.muted),
+    versionMismatch:""
   };
+  // A room made by an out-of-date copy of WeFlix (e.g. a tab left open for days) never sends the
+  // playback info this version follows, so guests would wait forever. Say so instead.
+  const protocol=Number(data.protocol)||(data.playback?2:1);
+  room.data.versionMismatch=protocol<ROOM_PROTOCOL?"host":protocol>ROOM_PROTOCOL?"me":"";
+  if(!room.isHost&&room.data.versionMismatch&&!(previous&&previous.versionMismatch===room.data.versionMismatch)){
+    if(room.data.versionMismatch==="host") addRoomSystemLine(room.data.host+"'s WeFlix is out of date, so your players can't sync. Ask "+room.data.host+" to refresh the page (or close and reopen the app), then start a new room.","refresh");
+    else{ addRoomSystemLine("This room was made with a newer version of WeFlix. Reload the page, then rejoin.","refresh"); updateAvailable=true; showUpdateBanner(); }
+  }
   // remember when this device heard about the host's position (see memberPosition)
   if(playback&&(!previous||!previous.playback||previous.playback.seq!==playback.seq||previous.playback.pos!==playback.pos||previous.playback.paused!==playback.paused)) room.playbackAt=Date.now();
 
@@ -3404,6 +3419,11 @@ function reloadPlayerAt(seconds){
   const url=new URL(anthraUrl(activeItem,currentSelection()));
   if(seconds>1) url.searchParams.set("t",String(Math.floor(seconds))); else url.searchParams.delete("t");
   currentEpisode=null;
+  // rooms always play on the main server: make sure its player is the one showing (a guest who
+  // joined a title that has a Direct source may still have the Main/Direct picker up)
+  stopEmbedFrame(); stopDirectPlayer();
+  if(playerServerChooser) playerServerChooser.hidden=true;
+  playerFrameWrap.hidden=false; frame.hidden=false; activePlayerServer="main";
   frame.src=url.toString();
   hideUnavailable();
   armLoadingSpinner();
@@ -3437,6 +3457,8 @@ function holdGuestPlayer(reason,pos){
   if(reason==="paused") showRoomOverlay("pause","Paused by "+host+(pos!=null?" at "+formatClock(pos):""),reason);
   else if(reason==="joining") showRoomOverlay("users","Joining "+host+"…",reason);
   else if(reason==="browsing") showRoomOverlay("film",host+" is picking something to watch…",reason);
+  else if(reason==="outdated-host") showRoomOverlay("refresh",host+"'s WeFlix is out of date, so you can't sync. Ask "+host+" to refresh the page (or close and reopen the app), then start a new room.",reason);
+  else if(reason==="outdated-me") showRoomOverlay("refresh","This room needs the latest WeFlix. Reload the page, then rejoin.",reason);
   else showRoomOverlay("hourglass","Waiting for "+host+" to press play",reason);
 }
 function stopCue(){
@@ -3494,6 +3516,11 @@ function guestTick(){
   const now=Date.now();
   const data=room.data;
   const hostKey=roomKeyFor(data.item,data.selection);
+  if(data.versionMismatch&&data.host!==room.user){
+    const reason=data.versionMismatch==="host"?"outdated-host":"outdated-me";
+    if(room.guestLoaded||room.holdReason!==reason) holdGuestPlayer(reason);
+    return;
+  }
   if(data.playback&&data.playback.browsing){
     if(room.guestLoaded||room.holdReason!=="browsing") holdGuestPlayer("browsing");
     return;
@@ -5493,3 +5520,50 @@ chatInviteBtn?.addEventListener("click",async()=>{
 });
 document.addEventListener("keydown",event=>{ if(event.key==="Escape"&&chatDock&&!chatDock.hidden) closeChat(); });
 setInterval(()=>{ if(chatDock&&!chatDock.hidden) renderChat(); },60000);
+
+// ---- Stay up to date ----
+// A page left open (a tab, or WeFlix added to a phone's home screen) keeps running the code it
+// loaded with, which can break things like watch-together rooms after an update. Check the live
+// index.html every few minutes and when the tab comes back: if a newer version is deployed,
+// reload quietly when nothing is playing and the tab is in the background; otherwise show a
+// "reload" bar so nobody is interrupted mid-film or mid-room.
+let updateAvailable=false,updateBanner=null;
+function updateSafeToReload(){
+  return !room&&!modal.classList.contains("open")&&!document.querySelector(".settings-modal:not(.is-hidden)");
+}
+function showUpdateBanner(){
+  if(updateBanner){ updateBanner.hidden=false; return; }
+  updateBanner=document.createElement("div");
+  updateBanner.className="update-banner";
+  updateBanner.setAttribute("role","status");
+  const text=document.createElement("span"); text.textContent="A new version of WeFlix is ready.";
+  const reload=document.createElement("button"); reload.type="button"; reload.className="update-banner-reload";
+  setIcon(reload,"refresh","Reload");
+  reload.addEventListener("click",()=>location.reload());
+  const dismiss=document.createElement("button"); dismiss.type="button"; dismiss.className="update-banner-close"; dismiss.setAttribute("aria-label","Later");
+  setIcon(dismiss,"x");
+  dismiss.addEventListener("click",()=>{ updateBanner.hidden=true; });
+  updateBanner.append(text,reload,dismiss);
+  document.body.append(updateBanner);
+}
+function maybeApplyUpdate(){
+  if(!updateAvailable) return;
+  if(updateSafeToReload()&&document.visibilityState==="hidden"){ location.reload(); return; }
+  showUpdateBanner();
+}
+async function checkForUpdate(){
+  if(updateAvailable){ maybeApplyUpdate(); return; }
+  if(!RUNNING_VERSION) return;
+  try{
+    const res=await fetch("index.html?update-check="+Date.now(),{cache:"no-store"});
+    if(!res.ok) return;
+    const match=(await res.text()).match(/script\.js\?v=([\w.-]+)/);
+    if(match&&match[1]!==RUNNING_VERSION){ updateAvailable=true; maybeApplyUpdate(); }
+  }catch{}
+}
+setTimeout(checkForUpdate,30000);
+setInterval(checkForUpdate,5*60*1000);
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible") checkForUpdate();
+  else maybeApplyUpdate();
+});
