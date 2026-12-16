@@ -3225,6 +3225,7 @@ function hostMakeHost(user){
 // ---- UI ----
 function showRoomPanel(code){
   roomPanel.hidden=false;
+  modal.classList.add("in-room");
   roomCodeEl.textContent=code;
   roomMembersEl.replaceChildren();
   roomMessagesEl.replaceChildren();
@@ -3234,6 +3235,7 @@ function showRoomPanel(code){
 }
 function hideRoomPanel(){
   roomPanel.hidden=true;
+  modal.classList.remove("in-room");
   hideRoomOverlay();
   modal.classList.remove("room-guest-mode");
   roomChatInput.disabled=false;

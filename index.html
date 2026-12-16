@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216022126">
+  <link rel="stylesheet" href="style.css?v=20261216022645">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -222,6 +222,8 @@
           <button class="close-button" id="closePlayer" aria-label="Close player">×</button>
         </div>
       </div>
+      <div class="player-stage" id="playerStage">
+      <div class="player-main">
       <div class="player-frame-wrap" id="playerFrameWrap">
         <iframe id="videoPlayer" title="WeFlix video player"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
@@ -238,6 +240,8 @@
         </div>
       </div>
       <button class="trouble-link" id="troubleButton" type="button">Trouble loading? Tap here</button>
+      </div>
+      <aside class="room-side" id="roomSide">
       <section class="room-panel" id="roomPanel" aria-label="Watch together room" hidden>
         <div class="room-head">
           <div><p class="eyebrow">WATCH TOGETHER</p><h3>Room <span class="room-code" id="roomCode">——————</span></h3></div>
@@ -261,6 +265,8 @@
           </form>
         </div>
       </section>
+      </aside>
+      </div>
       <section class="episode-browser" id="episodeBrowser" aria-label="Episodes" hidden>
         <div class="episode-browser-heading">
           <div><p class="eyebrow">CONTINUE WATCHING</p><h2>Episodes</h2></div>
@@ -400,6 +406,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216022126"></script>
+  <script src="script.js?v=20261216022645"></script>
 </body>
 </html>
