@@ -2898,7 +2898,7 @@ async function createRoom(){
     const mine=room&&room.myState;
     await rooms.create(code,{
       code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection,
-      playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,seq:1,sentAt:now},
+      playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,browsing:false,seq:1,sentAt:now},
       syncSeq:0,kicked:{},muted:{}
     });
     await enterRoom(code,true);
@@ -3128,7 +3128,7 @@ function roomAfterLocalNav(){
   if(room.isHost){
     room.publishSeq++;
     room.published={key,pos:null,paused:true,at:now};
-    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),playback:{key,pos:null,paused:true,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),playback:{key,pos:null,paused:true,browsing:false,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
     addRoomSystemLine("Everyone's switching to "+describeSelection(activeItem,currentSelection())+".");
   }else if(room.data&&room.data.item&&key!==roomKeyFor(room.data.item,room.data.selection)){
     showRoomHint(room.data.host+" is in control of what plays — taking you back.",5000);
