@@ -2790,7 +2790,7 @@ function sanitizeSelection(selection){
 }
 function sanitizePlayback(playback){
   if(!playback||typeof playback!=="object") return null;
-  const pos=Number(playback.pos);
+  const pos=playback.pos==null||playback.pos===""?NaN:Number(playback.pos);
   return {
     key:String(playback.key||"").slice(0,200),
     pos:Number.isFinite(pos)&&pos>=0&&pos<100000?pos:null,
