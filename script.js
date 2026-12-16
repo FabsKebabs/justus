@@ -4374,20 +4374,31 @@ async function recommendForPair(friend,options={}){
     }).filter(candidate=>!options.type||candidate.item.type===options.type);
     // pick the best while keeping some variety (no wall of near-identical titles)
     scored.sort((a,b)=>b.score-a.score);
+    // pick the best while keeping a mix: no wall of one genre, and no single watched title
+    // driving most of the list (so one new favourite nudges the picks instead of taking over)
     const picks=[];
     const genreCount={};
+    const seedCount={};
+    const topSeed=candidate=>{
+      const best=(candidate.sources||[]).slice().sort((a,b)=>b.contribution-a.contribution)[0];
+      return best?best.entry.key:"";
+    };
     while(picks.length<24&&scored.length){
       let bestIndex=0,bestValue=-Infinity;
-      for(let index=0;index<Math.min(scored.length,40);index++){
+      for(let index=0;index<Math.min(scored.length,60);index++){
         const candidate=scored[index];
         const lead=(candidate.features||[])[0];
         const crowd=lead?(genreCount[lead]||0):0;
-        const value=candidate.score-Math.max(0,crowd-2)*0.12;
+        const seed=topSeed(candidate);
+        const seedCrowd=seed?(seedCount[seed]||0):0;
+        const value=candidate.score-Math.max(0,crowd-2)*0.12-Math.max(0,seedCrowd-2)*0.35;
         if(value>bestValue){ bestValue=value; bestIndex=index; }
       }
       const chosen=scored.splice(bestIndex,1)[0];
       const lead=(chosen.features||[])[0];
       if(lead) genreCount[lead]=(genreCount[lead]||0)+1;
+      const chosenSeed=topSeed(chosen);
+      if(chosenSeed) seedCount[chosenSeed]=(seedCount[chosenSeed]||0)+1;
       chosen.reason=reasonFor(chosen,friend,profile);
       picks.push(chosen);
     }

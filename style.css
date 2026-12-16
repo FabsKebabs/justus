@@ -636,3 +636,5 @@ footer p{font-size:11px;color:#777b88}
   .ours-menu{left:auto;right:-40px;min-width:250px}
   .social-toast{left:12px;right:12px;bottom:12px;width:auto}
 }
+nav a{white-space:nowrap}
+@media(min-width:851px) and (max-width:1180px){nav{gap:15px}nav a{font-size:12.5px}}
