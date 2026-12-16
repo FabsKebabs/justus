@@ -1737,11 +1737,6 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
       return loadCatalog(state.page,query,filters);
     }
     const items=(payload.results||[]).map(result=>toItem(result));
-    if(viewKey==="movies"&&page===1&&!query&&!filters.genre&&!filters.year&&!items.some(item=>Number(item.tmdbId)===10378)){
-      const bunny=await tmdbFetch("movie/10378").catch(()=>null);
-      if(version!==requestVersion)return;
-      items.unshift(toItem(bunny?{...bunny,year:(bunny.release_date||"2008").slice(0,4)}:{id:10378,title:"Big Buck Bunny",year:"2008"},"Movie"));
-    }
     grid.replaceChildren();
     items.forEach(item=>grid.append(makeCard(item)));
     if(heroReady) heroReady.then(ok=>{ if(!ok&&version===requestVersion) renderHero(items[0]||null); });
