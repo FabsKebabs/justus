@@ -894,7 +894,7 @@ function markFiltersPending(){
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
-const vidcoreFrame=document.querySelector("#vidcorePlayer");
+const embedFrame=document.querySelector("#embedPlayer");
 const directPlayer=document.querySelector("#directPlayer");
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
@@ -915,7 +915,40 @@ let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
 // .zip files (not playable in a <video>), so this points at the Internet Archive's copy of the
 // same CC-licensed release, which serves a real streamable .mp4.
 let directSources={10378:{url:"https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",title:"Big Buck Bunny"}};
-function directSourceFor(item){ const entry=item&&directSources[Number(item.tmdbId)]; return entry?entry.url:""; }
+// A direct source is either a video file (played in our own <video>) or anything else — an embed
+// page, a YouTube/Vimeo/archive.org link, another site's player — played in the unsandboxed embed
+// frame. Ordinary page links on well-known hosts are turned into their embed-player URLs, since
+// their normal pages refuse to load inside a frame.
+const VIDEO_FILE_RE=/\.(mp4|webm|ogv|ogg|m4v|mov)(?:[?#]|$)/i;
+function extractIframeSrc(text){
+  const value=String(text||"").trim();
+  const match=value.match(/<iframe[^>]*\ssrc\s*=\s*["']([^"']+)["']/i);
+  return (match?match[1]:value).replace(/&amp;/g,"&");
+}
+function toEmbedUrl(raw){
+  let u; try{ u=new URL(raw); }catch{ return raw; }
+  const host=u.hostname.replace(/^(www|m)\./,"");
+  let m;
+  if(host==="youtu.be"){ const id=u.pathname.slice(1).split("/")[0]; if(id) return "https://www.youtube-nocookie.com/embed/"+id; }
+  if(host==="youtube.com"||host==="youtube-nocookie.com"){
+    if(u.pathname==="/watch"&&u.searchParams.get("v")) return "https://www.youtube-nocookie.com/embed/"+u.searchParams.get("v");
+    if((m=u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]+)/))) return "https://www.youtube-nocookie.com/embed/"+m[1];
+  }
+  if(host==="vimeo.com"&&(m=u.pathname.match(/^\/(\d+)/))) return "https://player.vimeo.com/video/"+m[1];
+  if(host==="archive.org"&&(m=u.pathname.match(/^\/details\/([^/?#]+)/))) return "https://archive.org/embed/"+m[1];
+  if(host==="dailymotion.com"&&(m=u.pathname.match(/^\/video\/([a-z0-9]+)/i))) return "https://www.dailymotion.com/embed/video/"+m[1];
+  if(host==="dai.ly"){ const id=u.pathname.slice(1).split("/")[0]; if(id) return "https://www.dailymotion.com/embed/video/"+id; }
+  if(host==="drive.google.com"&&(m=u.pathname.match(/^\/file\/d\/([^/]+)/))) return "https://drive.google.com/file/d/"+m[1]+"/preview";
+  return u.toString();
+}
+function directSourceEntry(item){ return item?directSources[Number(item.tmdbId)]||null:null; }
+function directSourceFor(item){ const entry=directSourceEntry(item); return entry?entry.url:""; }
+// Entries saved before embeds existed have no kind: a video-file extension means video, else embed.
+function directSourceKind(entry){
+  if(!entry) return "";
+  if(entry.kind==="video"||entry.kind==="embed") return entry.kind;
+  return VIDEO_FILE_RE.test(entry.url)?"video":"embed";
+}
 function withDirectSources(callback){
   if(window.weflixDirectSources){ callback(window.weflixDirectSources); }
   else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixDirectSources),{once:true}); }
@@ -923,7 +956,7 @@ function withDirectSources(callback){
 function normalizeDirectSources(raw){
   const out={};
   Object.entries(raw||{}).forEach(([id,entry])=>{
-    if(entry&&typeof entry.url==="string"&&entry.url) out[Number(id)]={url:entry.url,title:entry.title||"",addedBy:entry.addedBy||"",ts:Number(entry.ts)||0};
+    if(entry&&typeof entry.url==="string"&&entry.url) out[Number(id)]={url:entry.url,kind:entry.kind||"",title:entry.title||"",addedBy:entry.addedBy||"",ts:Number(entry.ts)||0};
   });
   return out;
 }
@@ -937,8 +970,8 @@ withDirectSources(store=>{
 });
 function stopDirectPlayer(){ directPlayer.pause(); directPlayer.removeAttribute("src"); directPlayer.load(); directPlayer.hidden=true; }
 function stopMainFrame(){ frame.src="about:blank"; frame.hidden=true; }
-function stopVidcoreFrame(){ vidcoreFrame.src="about:blank"; vidcoreFrame.hidden=true; }
-function stopAllPlayers(){ stopMainFrame(); stopVidcoreFrame(); stopDirectPlayer(); }
+function stopEmbedFrame(){ embedFrame.src="about:blank"; embedFrame.hidden=true; }
+function stopAllPlayers(){ stopMainFrame(); stopEmbedFrame(); stopDirectPlayer(); }
 function serverOptionsFor(item){
   const options=[["main","Main server"],["vidcore","Vidcore"]];
   if(directSourceFor(item)) options.push(["direct","Direct"]);
@@ -955,7 +988,11 @@ function renderServerChoices(item){
 }
 function serverUrlFor(server,item){
   if(server==="vidcore") return "https://vidcore.io/movie/"+item.tmdbId+"?autoPlay=true";
-  if(server==="direct") return directSourceFor(item);
+  if(server==="direct"){
+    const entry=directSourceEntry(item);
+    if(!entry) return "";
+    return directSourceKind(entry)==="video"?entry.url:toEmbedUrl(entry.url);
+  }
   return anthraUrl(item,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
 }
 function ensurePlayerExtras(){
@@ -982,11 +1019,13 @@ function loadPlayerServer(server){
   if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=["vidcore","direct"].includes(server)?server:"main";
   playerServerChooser.hidden=true; playerFrameWrap.hidden=false; watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
   stopAllPlayers();
-  if(activePlayerServer==="direct"){
+  if(activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))==="embed"){
+    embedFrame.hidden=false; embedFrame.src=serverUrlFor("direct",activeItem);
+  }else if(activePlayerServer==="direct"){
     directPlayer.hidden=false; directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load();
     directPlayer.play().catch(()=>{}); // autoplay can be blocked until the user interacts; controls still work
   }else if(activePlayerServer==="vidcore"){
-    vidcoreFrame.hidden=false; vidcoreFrame.src=serverUrlFor("vidcore",activeItem);
+    embedFrame.hidden=false; embedFrame.src=serverUrlFor("vidcore",activeItem);
   }else{
     frame.hidden=false; frame.src=serverUrlFor("main",activeItem);
   }
@@ -1327,7 +1366,15 @@ const troubleButton=document.querySelector("#troubleButton");
 const playerLoading=document.querySelector("#playerLoading");
 let loadingTimer=null;
 function hideUnavailable(){ unavailableOverlay.hidden=true; }
-function showUnavailable(){ unavailableOverlay.hidden=false; playerLoading.hidden=true; clearTimeout(loadingTimer); }
+function showUnavailable(){
+  unavailableOverlay.hidden=false; playerLoading.hidden=true; clearTimeout(loadingTimer);
+  const link=document.querySelector("#openSourceLink");
+  if(!link) return;
+  // Some sites refuse to be shown inside any frame; for Direct sources, offer the link itself.
+  const entry=activePlayerServer==="direct"?directSourceEntry(activeItem):null;
+  link.hidden=!entry;
+  if(entry) link.href=entry.url;
+}
 function armLoadingSpinner(){
   clearTimeout(loadingTimer);
   playerLoading.hidden=false;
@@ -2558,8 +2605,9 @@ retryPlayerBtn.addEventListener("click",()=>{
   hideUnavailable();
   if(room&&!room.isHost){ guestResyncNow(); return; }
   armLoadingSpinner();
-  if(activePlayerServer==="direct"){ directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load(); directPlayer.play().catch(()=>{}); }
-  else if(activePlayerServer==="vidcore"){ vidcoreFrame.src=serverUrlFor("vidcore",activeItem); }
+  if(activePlayerServer==="direct"&&directSourceKind(directSourceEntry(activeItem))==="embed"){ embedFrame.src=serverUrlFor("direct",activeItem); }
+  else if(activePlayerServer==="direct"){ directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load(); directPlayer.play().catch(()=>{}); }
+  else if(activePlayerServer==="vidcore"){ embedFrame.src=serverUrlFor("vidcore",activeItem); }
   else{ frame.src=serverUrlFor("main",activeItem); }
 });
 troubleButton.addEventListener("click",showUnavailable);
@@ -3783,7 +3831,7 @@ function renderAdminSourceList(){
   adminList.replaceChildren();
   entries.sort((a,b)=>(b[1].ts||0)-(a[1].ts||0)).forEach(([tmdbId,entry])=>{
     const row=document.createElement("div"); row.className="admin-list-row";
-    const label=document.createElement("span"); label.textContent=entry.title?entry.title:("TMDB #"+tmdbId); label.title=entry.url;
+    const label=document.createElement("span"); label.textContent=(entry.title?entry.title:("TMDB #"+tmdbId))+" · "+(directSourceKind(entry)==="video"?"video file":"embed"); label.title=entry.url;
     const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove";
     remove.addEventListener("click",()=>{
       if(!isAdminUser()) return;
@@ -3826,15 +3874,17 @@ if(adminMovieSearch) adminMovieSearch.addEventListener("input",()=>{
     });
   },300);
 });
-// Before saving, make sure the link actually plays in a <video> — a page URL, a .zip, or a dead
-// link would otherwise be saved and then show "This title isn't available" for everyone.
-function probeVideoUrl(url){
+// Works out how a pasted link should play: a video file plays in our own <video>; anything else
+// (embed page, YouTube/Vimeo/archive.org link, other site's player, pasted <iframe> code) is
+// saved as an embed. A link that looks like a video file but won't load is refused, so a dead
+// file isn't saved and broken for everyone.
+function probeVideoUrl(url,timeoutMs=20000){
   return new Promise(resolve=>{
     const probe=document.createElement("video");
     probe.muted=true; probe.preload="metadata";
     let settled=false;
     const finish=ok=>{ if(settled) return; settled=true; clearTimeout(timer); probe.removeAttribute("src"); probe.load(); resolve(ok); };
-    const timer=setTimeout(()=>finish(false),20000);
+    const timer=setTimeout(()=>finish(false),timeoutMs);
     probe.addEventListener("loadedmetadata",()=>finish(true),{once:true});
     probe.addEventListener("error",()=>finish(false),{once:true});
     probe.src=url;
@@ -3844,23 +3894,30 @@ if(adminSourceForm) adminSourceForm.addEventListener("submit",async event=>{
   event.preventDefault();
   if(!adminPickedMovie||!isAdminUser()) return;
   const picked=adminPickedMovie; // the movie being saved, even if another result is clicked mid-check
-  const url=adminSourceUrl.value.trim();
+  const url=extractIframeSrc(adminSourceUrl.value);
   if(!url){ return; }
-  const saveButton=adminSourceForm.querySelector("button[type=submit]");
-  if(saveButton){ saveButton.disabled=true; saveButton.textContent="Checking the link plays…"; }
-  adminShowMessage("");
-  const plays=await probeVideoUrl(url);
-  if(saveButton){ saveButton.disabled=false; saveButton.textContent="Save direct source"; }
-  if(!plays){
-    adminShowMessage("That link didn't load as a video. It needs to be a direct video file (.mp4 or .webm) — not a web page, a .zip, or a link that needs a login.");
+  let parsed=null; try{ parsed=new URL(url); }catch{}
+  if(!parsed||!/^https?:$/.test(parsed.protocol)){
+    adminShowMessage("That doesn't look like a link. Paste a full address starting with https://, or a site's <iframe> embed code.");
     return;
   }
+  const saveButton=adminSourceForm.querySelector("button[type=submit]");
+  if(saveButton){ saveButton.disabled=true; saveButton.textContent="Checking the link…"; }
+  adminShowMessage("");
+  const looksLikeFile=VIDEO_FILE_RE.test(url);
+  const plays=await probeVideoUrl(url,looksLikeFile?20000:6000);
+  if(saveButton){ saveButton.disabled=false; saveButton.textContent="Save direct source"; }
+  if(looksLikeFile&&!plays){
+    adminShowMessage("That video file didn't load — the link may be dead, or need a login. Check it opens in a new tab.");
+    return;
+  }
+  const kind=plays?"video":"embed";
   withDirectSources(store=>{
     if(!store){ adminShowMessage("Can't reach the shared store right now — try again shortly."); return; }
-    const entry={url,title:picked.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
+    const entry={url,kind,title:picked.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
     store.set(picked.id,entry).then(()=>{
       directSources[Number(picked.id)]=entry;
-      adminShowMessage("Saved — everyone will see a Direct option for this title.",true);
+      adminShowMessage(kind==="video"?"Saved as a video file — everyone will see a Direct option for this title.":"Saved as an embed — everyone will see a Direct option for this title. Test it once: some sites refuse to be shown inside other sites.",true);
       renderAdminSourceList();
       if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
     }).catch(()=>adminShowMessage("Couldn't save — check your connection and try again."));

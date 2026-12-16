@@ -226,6 +226,9 @@ footer p{font-size:11px;color:#777b88}
 .player-unavailable{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:#e4e5ea;background:#000000f2;text-align:center;padding:20px;z-index:3}
 .player-unavailable p{font-size:15px;font-weight:600;margin:0;max-width:320px}
 .player-unavailable[hidden]{display:none}
+.open-source-link{color:var(--muted);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.open-source-link:hover{color:#fff}
+.open-source-link[hidden]{display:none}
 .trouble-link{margin-top:10px;background:none;border:0;color:#80838e;font-size:11px;text-decoration:underline;cursor:pointer;padding:0}
 .trouble-link:hover{color:#fff}
 .player-help{font-size:11px;color:#9296a2;line-height:1.5}

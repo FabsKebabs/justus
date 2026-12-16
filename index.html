@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216200532">
+  <link rel="stylesheet" href="style.css?v=20261216200852">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -145,7 +145,7 @@
   <div id="adminModal" class="auth-gate settings-modal is-hidden">
     <div class="auth-box settings-box">
       <div class="auth-logo">Direct <span>Sources</span></div>
-      <p class="auth-tag">For a licensed movie no server has (Creative Commons titles, say) — point it straight at an official file. Saved here, it shows up as a "Direct" option for everyone.</p>
+      <p class="auth-tag">For a licensed movie no server has, add your own source: a video file link, a YouTube/Vimeo/archive.org link, or another site's embed code. It shows up as a "Direct" option for everyone.</p>
       <div class="admin-search">
         <input id="adminMovieSearch" type="search" placeholder="Search for a movie…" autocomplete="off">
         <div class="admin-search-results" id="adminSearchResults"></div>
@@ -153,7 +153,7 @@
       <div class="admin-selected" id="adminSelected" hidden>
         <p class="settings-note" id="adminSelectedLabel"></p>
         <form id="adminSourceForm" autocomplete="off">
-          <input id="adminSourceUrl" type="url" placeholder="Direct video URL (https://…mp4)" required>
+          <input id="adminSourceUrl" type="text" placeholder="Paste a video link, page link or embed code" required>
           <button type="submit">Save direct source</button>
         </form>
       </div>
@@ -385,13 +385,13 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
-        <!-- Vidcore refuses to play inside ANY sandboxed iframe (shows "Please Disable
-             Sandbox" — a dark pattern free embed servers use, since sandboxing blocks their
-             popup/redirect ads), even with popups/top-navigation allowed. So this iframe has
-             no sandbox at all. It's deliberately separate from the main iframe above, which
-             keeps its sandbox: only picking "Vidcore" takes on that risk. (Browsers still stop
-             a cross-origin iframe from redirecting the whole tab without a click.) -->
-        <iframe id="vidcorePlayer" title="WeFlix video player (Vidcore)"
+        <!-- Unsandboxed frame for third-party embeds: Vidcore, and admin-added "Direct" links
+             that are embed pages (YouTube, Vimeo, archive.org, other sites' players). Many
+             embed players refuse to run inside a sandbox (Vidcore shows "Please Disable
+             Sandbox"), so this one has none. It's deliberately separate from the main iframe
+             above, which keeps its sandbox: only Vidcore and Direct embeds take on that risk.
+             (Browsers still stop a cross-origin frame redirecting the whole tab without a click.) -->
+        <iframe id="embedPlayer" title="WeFlix video player (embed)"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
@@ -403,6 +403,7 @@
         <div class="player-unavailable" id="playerUnavailable" hidden>
           <p>This title isn’t available right now.</p>
           <button class="button button-primary" id="retryPlayer" type="button"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span>Try again</span></button>
+          <a class="open-source-link" id="openSourceLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Open the original link in a new tab</a>
         </div>
       </div>
       <button class="trouble-link" id="troubleButton" type="button">Trouble loading? Tap here</button>
@@ -690,6 +691,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216200532"></script>
+  <script src="script.js?v=20261216200852"></script>
 </body>
 </html>
