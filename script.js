@@ -886,11 +886,40 @@ function markFiltersPending(){
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
+const directPlayer=document.querySelector("#directPlayer");
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
 const watchTogetherControl=document.querySelector("#watchTogetherBtn");
 let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
 function isBigBuckBunny(item){return Boolean(item&&item.type==="Movie"&&Number(item.tmdbId)===10378);}
+// Big Buck Bunny is Creative Commons / freely distributed by the Blender Foundation, so it
+// isn't in scraper-backed catalogs like Vidcore (nothing to pirate). Serve it straight from
+// the official source instead of relying on that server finding it. A raw media file loaded
+// directly in the sandboxed iframe gets treated as a download and blocked (sandbox has no
+// allow-downloads, deliberately, since the iframe also hosts third-party embeds) — so this
+// source plays in its own plain <video> element instead of the iframe.
+const DIRECT_SOURCES={10378:"https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4"};
+function directSourceFor(item){ return item?DIRECT_SOURCES[Number(item.tmdbId)]||"":""; }
+function stopDirectPlayer(){ directPlayer.pause(); directPlayer.removeAttribute("src"); directPlayer.load(); directPlayer.hidden=true; }
+function serverOptionsFor(item){
+  const options=[["main","Main server"],["vidcore","Vidcore"]];
+  if(directSourceFor(item)) options.push(["direct","Direct (Blender.org)"]);
+  return options;
+}
+function renderServerChoices(item){
+  const choices=playerServerChooser.querySelector(".player-server-options");
+  choices.replaceChildren();
+  serverOptionsFor(item).forEach(([server,label])=>{
+    const button=document.createElement("button"); button.type="button"; button.className="player-server-option"; button.textContent=label;
+    if(server===activePlayerServer) button.classList.add("is-active");
+    button.addEventListener("click",()=>loadPlayerServer(server)); choices.append(button);
+  });
+}
+function serverUrlFor(server,item){
+  if(server==="vidcore") return "https://vidcore.io/movie/10378?autoPlay=true";
+  if(server==="direct") return directSourceFor(item);
+  return anthraUrl(item,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
+}
 function ensurePlayerExtras(){
   if(!playerServerChooser){
     playerServerChooser=document.createElement("div");
@@ -898,10 +927,6 @@ function ensurePlayerExtras(){
     playerServerChooser.setAttribute("aria-label","Choose a playback server");
     const heading=document.createElement("p"); heading.textContent="Choose a server";
     const choices=document.createElement("div"); choices.className="player-server-options";
-    [["main","Main server"],["vidcore","Vidcore"]].forEach(([server,label])=>{
-      const button=document.createElement("button"); button.type="button"; button.className="player-server-option"; button.textContent=label;
-      button.addEventListener("click",()=>loadPlayerServer(server)); choices.append(button);
-    });
     playerServerChooser.append(heading,choices); playerFrameWrap.before(playerServerChooser);
   }
   if(!playerSizeToggle){
@@ -913,13 +938,22 @@ function ensurePlayerExtras(){
   }
 }
 function showPlayerServerChooser(){
-  ensurePlayerExtras(); activePlayerServer="main"; frame.src="about:blank"; playerFrameWrap.hidden=true; playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
+  ensurePlayerExtras(); activePlayerServer="main"; renderServerChoices(activeItem); frame.src="about:blank"; stopDirectPlayer(); playerFrameWrap.hidden=true; playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
 }
 function loadPlayerServer(server){
-  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="vidcore"?"vidcore":"main";
+  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=["vidcore","direct"].includes(server)?server:"main";
   playerServerChooser.hidden=true; playerFrameWrap.hidden=false; watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
-  frame.src=activePlayerServer==="vidcore"?"https://vidcore.io/movie/10378?autoPlay=true":anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
+  if(activePlayerServer==="direct"){
+    frame.src="about:blank"; frame.hidden=true;
+    directPlayer.hidden=false; directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load();
+    directPlayer.play().catch(()=>{}); // autoplay can be blocked until the user interacts; controls still work
+  }else{
+    stopDirectPlayer(); frame.hidden=false;
+    frame.src=serverUrlFor(activePlayerServer,activeItem);
+  }
 }
+directPlayer.addEventListener("loadeddata",hideLoadingSpinner);
+directPlayer.addEventListener("error",()=>{ if(activePlayerServer==="direct") showUnavailable(); });
 const kind=document.querySelector("#playerKind");
 const episodeBrowser=document.querySelector("#episodeBrowser");
 const episodeList=document.querySelector("#episodeList");
@@ -2381,7 +2415,7 @@ function closePlayer(){
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
-  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; frame.hidden=false; stopDirectPlayer(); episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
   updateRoomPill();
 }
 
@@ -2484,8 +2518,9 @@ retryPlayerBtn.addEventListener("click",()=>{
   if(!activeItem) return;
   hideUnavailable();
   if(room&&!room.isHost){ guestResyncNow(); return; }
-  frame.src=activePlayerServer==="vidcore"?"https://vidcore.io/movie/10378?autoPlay=true":anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
   armLoadingSpinner();
+  if(activePlayerServer==="direct"){ directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load(); directPlayer.play().catch(()=>{}); }
+  else frame.src=serverUrlFor(activePlayerServer,activeItem);
 });
 troubleButton.addEventListener("click",showUnavailable);
 document.querySelector("#closePlayer").addEventListener("click",closePlayer);

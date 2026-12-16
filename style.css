@@ -217,7 +217,7 @@ footer p{font-size:11px;color:#777b88}
 .dub-status{font-size:11px;line-height:1.5;color:#818693;margin:14px 0 0}
 .close-button{background:#ffffff14;color:white;border:0;border-radius:50%;width:38px;height:38px;font-size:27px;cursor:pointer}
 .player-frame-wrap{width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden;position:relative}
-.player-frame-wrap iframe{width:100%;height:100%;border:0}
+.player-frame-wrap iframe,.player-frame-wrap video{width:100%;height:100%;border:0;background:#000}
 .player-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#000;z-index:2}
 .player-loading[hidden]{display:none}
 .spinner{width:44px;height:44px;border-radius:50%;border:4px solid #ffffff20;border-top-color:var(--red);animation:weflix-spin .8s linear infinite}
@@ -768,6 +768,7 @@ nav a{white-space:nowrap}
 .player-server-options{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
 .player-server-option,.player-size-toggle{border:1px solid #ffffff24;border-radius:7px;background:#ffffff10;color:#fff;padding:10px 16px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
 .player-server-option:hover,.player-size-toggle:hover{background:var(--red);border-color:var(--red)}
+.player-server-option.is-active{background:var(--red);border-color:var(--red)}
 .player-size-toggle{white-space:nowrap;padding:8px 11px}
 .player-panel.is-expanded{width:min(96vw,1600px);max-width:none;margin:0 auto}
 .player-panel.is-expanded .player-frame-wrap{max-height:78vh;aspect-ratio:16/9}
