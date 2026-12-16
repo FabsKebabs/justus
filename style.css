@@ -393,7 +393,17 @@ footer p{font-size:11px;color:#777b88}
 .watch-together-btn:disabled{opacity:.6;cursor:default}
 .room-countdown{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:#000000a8;pointer-events:none;text-align:center}
 .room-countdown[hidden]{display:none}
-.room-countdown span{font-size:92px;font-weight:800;line-height:1;color:#fff;text-shadow:0 6px 30px #e50914aa}
+.room-countdown span{font-size:64px;font-weight:800;line-height:1;color:#fff;text-shadow:0 6px 30px #e50914aa}
+.room-countdown.is-solid{background:radial-gradient(ellipse at center,#1a0b0d 0%,#07080b 70%)}
+.room-role{margin:-4px 0 12px;font-size:12.5px;color:#a9acb6}
+.room-member.is-host{border-color:#e5091466}
+.room-member-actions{display:flex;gap:4px;margin-left:4px}
+.room-member-actions[hidden]{display:none}
+.room-member-action{background:#ffffff0f;border:1px solid #ffffff1f;color:#fff;border-radius:999px;min-width:28px;height:26px;padding:0 7px;font-size:12px;cursor:pointer;line-height:1}
+.room-member-action:hover{background:#ffffff24}
+.room-member-action.is-confirm{background:var(--red);border-color:var(--red);font-weight:700}
+.player-modal.room-guest-mode .episode-browser .episode-list,.player-modal.room-guest-mode #playerSeasonSelect{pointer-events:none;opacity:.55}
+.player-modal.room-guest-mode .episode-browser .eyebrow::after{content:" · the host picks what plays";color:#f5c26b}
 .room-countdown small{font-size:16px;font-weight:600;color:#e4e5ea}
 .room-panel{margin-top:16px;padding:16px;border:1px solid #ffffff1a;border-radius:12px;background:#0b0c12}
 .room-panel[hidden]{display:none}

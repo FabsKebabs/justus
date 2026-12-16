@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216020839">
+  <link rel="stylesheet" href="style.css?v=20261216021842">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -228,7 +228,7 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
-        <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum">3</span><small id="roomCountdownText">Get ready…</small></div>
+        <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum">⏸</span><small id="roomCountdownText"></small></div>
         <div class="player-loading" id="playerLoading">
           <span class="spinner"></span>
         </div>
@@ -246,10 +246,11 @@
             <button type="button" class="room-btn room-btn-ghost" id="roomLeaveBtn">Leave room</button>
           </div>
         </div>
+        <p class="room-role" id="roomRole"></p>
         <div class="room-members" id="roomMembers"></div>
         <div class="room-actions">
-          <button type="button" class="room-btn room-btn-primary" id="roomCountdownBtn">▶ Start together (3-2-1)</button>
-          <button type="button" class="room-btn" id="roomSyncBtn">⟲ Sync to host</button>
+          <button type="button" class="room-btn room-btn-primary" id="roomCountdownBtn" hidden>⟲ Sync everyone to me</button>
+          <button type="button" class="room-btn" id="roomSyncBtn" hidden>⟲ Re-sync me</button>
         </div>
         <p class="room-hint" id="roomHint" aria-live="polite"></p>
         <div class="room-chat">
@@ -399,6 +400,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216020839"></script>
+  <script src="script.js?v=20261216021842"></script>
 </body>
 </html>

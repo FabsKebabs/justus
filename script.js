@@ -2357,6 +2357,7 @@ window.addEventListener("message",event=>{
   if(message.type==="ended"&&currentEpisode){
     const key=episodeProgressKey(currentEpisode); const previous=progress[key]||{};
     storeProgress(key,{...previous,completed:true,position:previous.duration||previous.position||0,ts:Date.now()});
+    if(room&&!room.isHost) return; // guests move on when the host does
     attemptAutoplayNext();
   }
 });
@@ -2407,6 +2408,7 @@ if(applyFiltersBtn) applyFiltersBtn.addEventListener("click",()=>{
 retryPlayerBtn.addEventListener("click",()=>{
   if(!activeItem) return;
   hideUnavailable();
+  if(room&&!room.isHost){ guestResyncNow(); return; }
   frame.src=anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
   armLoadingSpinner();
 });
@@ -2716,14 +2718,19 @@ async function buildBecauseYouWatchedRows(type,maxRows){
 }
 
 // =====================================================================
-// Watch together — rooms with a shareable code. Everyone in the room follows the host's
-// title/episode automatically, can see where everyone is, jump to the host's position,
-// start together with a synced 3-2-1, and chat. (The video player itself can't be paused
-// remotely, so pausing/playing is still done by each person — the room shows who paused.)
+// Watch together — the host is in charge. Everyone else automatically follows the host's
+// title/episode, starts when the host presses play, pauses when the host pauses and jumps
+// when the host skips. The video player can't be paused from outside, so a guest's player is
+// put on hold (with a "Paused by host" screen) while the host is paused, and reloaded at the
+// host's exact spot when the host plays again. The host can also kick, mute (chat), make
+// someone else host, and re-sync everyone.
 // =====================================================================
-const ROOM_STATE_INTERVAL=5000;
+const ROOM_MEMBER_INTERVAL=5000;   // how often each person's position is shared
+const ROOM_HOST_INTERVAL=4000;     // how often the host re-sends playback while playing
 const ROOM_HEARTBEAT=15000;
 const ROOM_ONLINE_WINDOW=40000;
+const ROOM_DRIFT_LIMIT=6;          // seconds out of sync before a guest is pulled back in line
+const ROOM_RELOAD_COOLDOWN=20000;  // minimum gap between automatic catch-ups
 let room=null;
 let pendingRoomCode=(pageUrl.searchParams.get("room")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
 const watchTogetherBtn=document.querySelector("#watchTogetherBtn");
@@ -2732,12 +2739,15 @@ const roomCodeEl=document.querySelector("#roomCode");
 const roomMembersEl=document.querySelector("#roomMembers");
 const roomMessagesEl=document.querySelector("#roomMessages");
 const roomHintEl=document.querySelector("#roomHint");
-const roomSyncBtn=document.querySelector("#roomSyncBtn");
-const roomCountdownBtn=document.querySelector("#roomCountdownBtn");
+const roomRoleEl=document.querySelector("#roomRole");
+const roomResyncBtn=document.querySelector("#roomSyncBtn");
+const roomSyncAllBtn=document.querySelector("#roomCountdownBtn");
 const roomCopyBtn=document.querySelector("#roomCopyBtn");
-const roomCountdownEl=document.querySelector("#roomCountdown");
-const roomCountdownNum=document.querySelector("#roomCountdownNum");
-const roomCountdownText=document.querySelector("#roomCountdownText");
+const roomOverlay=document.querySelector("#roomCountdown");
+const roomOverlayIcon=document.querySelector("#roomCountdownNum");
+const roomOverlayText=document.querySelector("#roomCountdownText");
+const roomChatInput=document.querySelector("#roomChatInput");
+const roomChatSend=document.querySelector("#roomChatForm button[type=submit]");
 const joinRoomModal=document.querySelector("#joinRoomModal");
 const joinRoomInput=document.querySelector("#joinRoomCode");
 const joinRoomError=document.querySelector("#joinRoomError");
@@ -2778,6 +2788,21 @@ function sanitizeSelection(selection){
   if(Number.isInteger(episode)&&episode>0&&episode<10000) out.episodeNumber=episode;
   return out;
 }
+function sanitizePlayback(playback){
+  if(!playback||typeof playback!=="object") return null;
+  const pos=Number(playback.pos);
+  return {
+    key:String(playback.key||"").slice(0,200),
+    pos:Number.isFinite(pos)&&pos>=0&&pos<100000?pos:null,
+    paused:playback.paused!==false,
+    seq:Number.isInteger(Number(playback.seq))?Number(playback.seq):0
+  };
+}
+function cleanUserMap(map){
+  const out={};
+  if(map&&typeof map==="object") Object.entries(map).forEach(([user,value])=>{ if(user&&Number(value)>0) out[String(user).slice(0,60)]=Number(value); });
+  return out;
+}
 function currentSelection(){
   if(!activeItem) return {};
   if(activeItem.type==="TV") return {seasonNumber:playingSeason,episodeNumber:playingEpisode};
@@ -2801,22 +2826,29 @@ function formatClock(seconds){
   const hours=Math.floor(total/3600), minutes=Math.floor(total%3600/60), secs=total%60;
   return (hours?hours+":"+String(minutes).padStart(2,"0"):String(minutes))+":"+String(secs).padStart(2,"0");
 }
-function estimatedPosition(member){
-  if(!member||typeof member.pos!=="number") return null;
-  const elapsed=member.paused?0:Math.max(0,(Date.now()-(member.ts||Date.now()))/1000);
-  return member.pos+elapsed;
-}
 function memberOnline(member){
   return Boolean(member)&&!member.leftAt&&Date.now()-(member.seen||0)<ROOM_ONLINE_WINDOW;
 }
-function roomLeader(){
-  if(!room) return null;
-  const host=room.data&&room.members[room.data.host];
-  if(host&&memberOnline(host)) return host;
-  return Object.values(room.members)
-    .filter(member=>memberOnline(member)&&member.user!==room.user&&typeof member.pos==="number")
-    .sort((a,b)=>(b.ts||0)-(a.ts||0))[0]||null;
+// Positions are estimated from when *this* device received an update, so it doesn't matter
+// if two phones' clocks disagree.
+function memberPosition(member){
+  if(!room||!member||typeof member.pos!=="number") return null;
+  const seen=room.memberSeen[member.user];
+  const at=seen?seen.at:Date.now();
+  return member.paused?member.pos:member.pos+Math.max(0,(Date.now()-at)/1000);
 }
+function myPosition(){
+  if(!room||!room.myState) return null;
+  return room.myState.paused?room.myState.pos:room.myState.pos+Math.max(0,(Date.now()-room.myState.at)/1000);
+}
+function hostPlayback(){
+  if(!room||!room.data||!room.data.playback) return null;
+  const playback=room.data.playback;
+  if(playback.key!==roomKeyFor(room.data.item,room.data.selection)||playback.pos==null) return null;
+  const pos=playback.paused?playback.pos:playback.pos+Math.max(0,(Date.now()-room.playbackAt)/1000);
+  return {...playback,pos};
+}
+function isMutedIn(data,user){ return Boolean(data&&data.muted&&data.muted[user]); }
 function showRoomHint(text,duration=7000){
   if(!room) return;
   roomHintEl.textContent=text;
@@ -2828,6 +2860,7 @@ function addRoomSystemLine(text){
   renderRoomMessages();
 }
 
+// ---- joining / leaving ----
 async function createRoom(){
   const user=loggedInUser();
   if(!user||!activeItem) return;
@@ -2838,9 +2871,16 @@ async function createRoom(){
     let code=randomRoomCode();
     for(let attempt=0;attempt<4&&(await rooms.get(code));attempt++) code=randomRoomCode();
     const now=Date.now();
-    await rooms.create(code,{code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection:currentSelection(),countdownAt:0,countdownPos:0,countdownBy:""});
+    const selection=currentSelection();
+    const mine=room&&room.myState;
+    await rooms.create(code,{
+      code,host:user,createdAt:now,updatedAt:now,item:cleanRoomItem(activeItem),selection,
+      playback:{key:roomKeyFor(activeItem,selection),pos:null,paused:true,seq:1,sentAt:now},
+      syncSeq:0,kicked:{},muted:{}
+    });
     await enterRoom(code,true);
-    addRoomSystemLine("Room created. Copy the invite link and send it to whoever you're watching with.");
+    if(mine) room.myState=mine;
+    addRoomSystemLine("Room created. You're the host — when you play, pause or skip, everyone follows. Copy the invite link and send it.");
   }catch{
     watchTogetherBtn.textContent="Couldn't start a room — try again";
     setTimeout(()=>{ if(!room) watchTogetherBtn.textContent="👥 Watch together"; },3500);
@@ -2852,33 +2892,37 @@ async function joinRoom(rawCode){
   const code=String(rawCode||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
   const fail=message=>{ openJoinRoomModal(code,message); };
   if(code.length!==6) return fail("Room codes are 6 letters/numbers.");
-  if(!loggedInUser()){ pendingRoomCode=code; return; }
+  const user=loggedInUser();
+  if(!user){ pendingRoomCode=code; return; }
   const rooms=await waitForRooms();
   if(!rooms) return fail("Couldn't reach the server — try again in a moment.");
   let data;
   try{ data=await rooms.get(code); }catch{ return fail("Couldn't reach the server — try again in a moment."); }
   if(!data) return fail("No room with that code — double-check it.");
+  if(cleanUserMap(data.kicked)[user]) return fail("The host removed you from this room.");
   const roomItem=sanitizeRoomItem(data.item);
   if(!roomItem) return fail("That room isn't playing anything valid.");
   closeJoinRoomModal();
   if(room&&room.code===code){ roomPanel.scrollIntoView({behavior:"smooth",block:"start"}); return; }
   if(room) await leaveRoom();
+  const isHost=data.host===user;
   openPlayer(roomItem,sanitizeSelection(data.selection));
-  await enterRoom(code,data.host===loggedInUser());
-  if(room) room.autoSyncOnJoin=true;
+  await enterRoom(code,isHost);
+  if(room&&!room.isHost) holdGuestPlayer("joining");
 }
 async function enterRoom(code,isHost){
   const rooms=window.weflixRooms;
   const user=loggedInUser();
   const key=roomKeyFor(activeItem,currentSelection());
+  const now=Date.now();
   room={
-    code,user,isHost:Boolean(isHost),data:null,members:{},messages:[],systemLines:[],unsubs:[],
-    myKey:key,announcedKey:isHost?key:"",followKey:"",myState:null,lastStateWrite:0,lastPaused:null,
-    handledCountdown:Date.now(),autoSyncOnJoin:false,pendingFollowSync:false,firstMembers:true,
-    hintLockUntil:0,heartbeat:null,ticker:null,countdownTimer:null
+    code,user,isHost:Boolean(isHost),data:null,members:{},memberSeen:{},messages:[],systemLines:[],unsubs:[],
+    joinedAt:now,myKey:key,myState:null,lastMemberWrite:0,lastPaused:null,
+    published:null,publishSeq:1,playbackAt:now,playbackSeq:null,handledSyncSeq:null,
+    guestLoaded:false,lastGuestLoad:0,loadTarget:null,loadCalibrated:true,loadDelay:3,lastFollow:0,followKey:"",
+    holdReason:"",tapHintShown:false,hintLockUntil:0,heartbeat:null,ticker:null,memberChips:{},claimingHost:false,firstMembers:true
   };
   showRoomPanel(code);
-  const now=Date.now();
   await rooms.setMember(code,user,{user,avatar:avatarFor(user)||null,joinedAt:now,seen:now,leftAt:null,pos:null,paused:true,ts:now,key}).catch(()=>{});
   if(!room||room.code!==code) return;
   room.unsubs.push(rooms.watchRoom(code,onRoomData));
@@ -2887,7 +2931,7 @@ async function enterRoom(code,isHost){
   room.heartbeat=setInterval(()=>{
     if(room) rooms.setMember(room.code,room.user,{seen:Date.now(),leftAt:null}).catch(()=>{});
   },ROOM_HEARTBEAT);
-  room.ticker=setInterval(renderRoomMembers,1000);
+  room.ticker=setInterval(()=>{ guestTick(); renderRoomMembers(); },1000);
 }
 async function leaveRoom(){
   if(!room) return;
@@ -2896,8 +2940,12 @@ async function leaveRoom(){
   left.unsubs.forEach(unsubscribe=>{ try{ unsubscribe(); }catch{} });
   clearInterval(left.heartbeat);
   clearInterval(left.ticker);
-  clearInterval(left.countdownTimer);
   hideRoomPanel();
+  // a guest whose player was on hold gets it back where they were
+  if(!left.isHost&&!left.guestLoaded&&activeItem&&modal.classList.contains("open")){
+    const pos=left.myState?left.myState.pos:(left.data&&left.data.playback&&left.data.playback.pos)||0;
+    reloadPlayerAt(pos);
+  }
   if(window.weflixRooms){
     try{ await window.weflixRooms.setMember(left.code,left.user,{leftAt:Date.now(),seen:Date.now()}); }catch{}
   }
@@ -2906,67 +2954,91 @@ window.addEventListener("pagehide",()=>{
   if(room&&window.weflixRooms) window.weflixRooms.setMember(room.code,room.user,{leftAt:Date.now()}).catch(()=>{});
 });
 
+// ---- room updates ----
 function onRoomData(data){
   if(!room) return;
   if(!data){ addRoomSystemLine("This room no longer exists."); return; }
-  const roomItem=sanitizeRoomItem(data.item);
-  const roomSelection=sanitizeSelection(data.selection);
-  room.data={...data,item:roomItem,selection:roomSelection,host:String(data.host||"")};
+  const previous=room.data;
+  const playback=sanitizePlayback(data.playback);
+  room.data={
+    item:sanitizeRoomItem(data.item),
+    selection:sanitizeSelection(data.selection),
+    host:String(data.host||"").slice(0,60),
+    playback,
+    syncSeq:Number(data.syncSeq)||0,
+    kicked:cleanUserMap(data.kicked),
+    muted:cleanUserMap(data.muted)
+  };
+  // remember when this device heard about the host's position (see memberPosition)
+  if(playback&&(!previous||!previous.playback||previous.playback.seq!==playback.seq||previous.playback.pos!==playback.pos||previous.playback.paused!==playback.paused)) room.playbackAt=Date.now();
+
+  if(room.data.kicked[room.user]){
+    const code=room.code;
+    leaveRoom();
+    openJoinRoomModal("","The host removed you from room "+code+".");
+    return;
+  }
+  const wasHost=room.isHost;
   room.isHost=room.data.host===room.user;
   if(room.isHost) room.claimingHost=false;
+  if(previous){
+    if(previous.host!==room.data.host) addRoomSystemLine(room.isHost?"You're the host now — everyone follows your player.":room.data.host+" is the host now.");
+    if(!previous.muted[room.user]&&room.data.muted[room.user]) addRoomSystemLine("The host muted you in chat.");
+    if(previous.muted[room.user]&&!room.data.muted[room.user]) addRoomSystemLine("The host unmuted you.");
+    if(!room.isHost&&previous.playback&&playback&&previous.playback.key===playback.key&&previous.playback.seq!==playback.seq){
+      if(playback.paused&&!previous.playback.paused) addRoomSystemLine("⏸ "+room.data.host+" paused"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
+      else if(!playback.paused&&previous.playback.paused) addRoomSystemLine("▶ "+room.data.host+" pressed play"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
+      else if(!playback.paused) addRoomSystemLine("⏩ "+room.data.host+" skipped to "+formatClock(playback.pos)+".");
+    }
+  }
+  if(room.isHost&&!wasHost){
+    // just became host: make sure our own player is running, then take over the remote
+    room.published=null;
+    hideRoomOverlay();
+    if(!room.guestLoaded&&activeItem){ const pb=hostPlayback(); reloadPlayerAt(pb?pb.pos:(room.myState?room.myState.pos:0)); }
+    room.guestLoaded=true;
+  }
   updateRoomRoleUi();
-  // follow the host to whatever they're watching
-  const hostKey=roomKeyFor(roomItem,roomSelection);
-  if(!room.isHost&&roomItem&&hostKey!==roomKeyFor(activeItem,currentSelection())&&hostKey!==room.followKey){
-    room.followKey=hostKey;
-    addRoomSystemLine("Following "+room.data.host+" to "+describeSelection(roomItem,roomSelection)+".");
-    openPlayer(roomItem,roomSelection);
-    room.pendingFollowSync=true;
-  }
-  if(data.countdownAt&&data.countdownAt>room.handledCountdown&&data.countdownAt>Date.now()-1500){
-    room.handledCountdown=data.countdownAt;
-    runCountdown(data.countdownAt,Number(data.countdownPos)||0,data.countdownBy||"Someone");
-  }
+  guestTick();
+  renderRoomMembers();
+  renderRoomMessages();
 }
 function onRoomMembers(members){
   if(!room) return;
   const before=room.members;
+  const now=Date.now();
   room.members=members;
   Object.values(members).forEach(member=>{
-    if(member.user===room.user) return;
+    const seen=room.memberSeen[member.user];
+    if(!seen||seen.ts!==member.ts||seen.pos!==member.pos) room.memberSeen[member.user]={ts:member.ts,pos:member.pos,at:now};
+    if(member.user===room.user||room.firstMembers) return;
     const previous=before[member.user];
-    if(!room.firstMembers){
-      if(memberOnline(member)&&(!previous||previous.leftAt)) addRoomSystemLine(member.user+" joined the room.");
-      if(previous&&!previous.leftAt&&member.leftAt) addRoomSystemLine(member.user+" left the room.");
-      if(previous&&typeof previous.pos==="number"&&typeof member.pos==="number"&&previous.paused!==member.paused&&!member.leftAt){
-        addRoomSystemLine((member.paused?"⏸ "+member.user+" paused at ":"▶ "+member.user+" pressed play at ")+formatClock(member.pos)+".");
-      }
-    }
+    if(memberOnline(member)&&(!previous||previous.leftAt)) addRoomSystemLine(member.user+" joined the room.");
+    if(previous&&!previous.leftAt&&member.leftAt&&!(room.data&&room.data.kicked[member.user])) addRoomSystemLine(member.user+" left the room.");
   });
   room.firstMembers=false;
   // if the host has gone, the longest-standing person still here takes over
   if(room.data&&!memberOnline(members[room.data.host])){
-    const successor=Object.values(members).filter(memberOnline).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0))[0];
+    const successor=Object.values(members).filter(member=>memberOnline(member)&&!room.data.kicked[member.user]).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0))[0];
     if(successor&&successor.user===room.user&&window.weflixRooms&&room.data.host!==room.user&&!room.claimingHost){
       room.claimingHost=true;
       setTimeout(()=>{ if(room) room.claimingHost=false; },15000);
       window.weflixRooms.update(room.code,{host:room.user,item:cleanRoomItem(activeItem),selection:currentSelection(),updatedAt:Date.now()}).catch(()=>{});
-      room.announcedKey=roomKeyFor(activeItem,currentSelection());
       addRoomSystemLine("The host left, so you're the host now.");
-    }
-  }
-  if(room.autoSyncOnJoin||room.pendingFollowSync){
-    const leader=roomLeader();
-    if(leader&&leader.user!==room.user&&leader.key===roomKeyFor(activeItem,currentSelection())&&typeof leader.pos==="number"){
-      room.autoSyncOnJoin=false;
-      room.pendingFollowSync=false;
-      const target=estimatedPosition(leader);
-      if(target>5) syncToLeader(true);
     }
   }
   renderRoomMembers();
 }
 
+// ---- host: publish what the host's player is doing ----
+function publishPlayback(pos,paused,discontinuity){
+  if(!room||!room.isHost||!window.weflixRooms||!activeItem) return;
+  const now=Date.now();
+  if(discontinuity) room.publishSeq++;
+  const key=roomKeyFor(activeItem,currentSelection());
+  room.published={key,pos,paused,at:now};
+  window.weflixRooms.update(room.code,{playback:{key,pos:pos==null?null:Math.round(pos*10)/10,paused,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+}
 // called whenever this device starts a title or changes episode
 function roomAfterLocalNav(){
   if(!room||!activeItem||!window.weflixRooms) return;
@@ -2977,10 +3049,15 @@ function roomAfterLocalNav(){
   room.myState=null;
   const now=Date.now();
   window.weflixRooms.setMember(room.code,room.user,{key,seen:now,pos:null,paused:true,ts:now,leftAt:null}).catch(()=>{});
-  if(room.isHost&&key!==room.announcedKey){
-    room.announcedKey=key;
-    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),updatedAt:now}).catch(()=>{});
+  if(room.isHost){
+    room.publishSeq++;
+    room.published={key,pos:null,paused:true,at:now};
+    window.weflixRooms.update(room.code,{item:cleanRoomItem(activeItem),selection:currentSelection(),playback:{key,pos:null,paused:true,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
     addRoomSystemLine("Everyone's switching to "+describeSelection(activeItem,currentSelection())+".");
+  }else if(room.data&&room.data.item&&key!==roomKeyFor(room.data.item,room.data.selection)){
+    showRoomHint(room.data.host+" is in control of what plays — taking you back.",5000);
+    room.lastFollow=0;
+    setTimeout(guestTick,1200);
   }
 }
 // called for every position update the player sends
@@ -2989,11 +3066,30 @@ function roomReportState(message){
   const pos=Math.max(0,Number(message.currentTime)||0);
   const paused=Boolean(message.paused);
   const now=Date.now();
-  room.myState={pos,paused,ts:now};
+  const firstAfterLoad=!room.isHost&&room.loadTarget!=null&&!paused;
+  room.myState={pos,paused,at:now};
+  // guests: learn how long this device's player takes to start, so catch-ups land on time
+  if(firstAfterLoad){
+    const pb=hostPlayback();
+    if(pb&&!pb.paused&&Math.abs(pos-room.loadTarget)<8){
+      const behind=pb.pos-pos;
+      room.loadDelay=Math.min(15,Math.max(0,room.loadDelay+behind*0.7));
+    }
+    room.loadTarget=null;
+  }
+  if(!room.isHost&&!paused){ room.tapHintShown=false; if(room.holdReason==="starting") hideRoomOverlay(); }
   const pausedChanged=room.lastPaused!==null&&paused!==room.lastPaused;
   room.lastPaused=paused;
-  if(!pausedChanged&&now-room.lastStateWrite<ROOM_STATE_INTERVAL) return;
-  room.lastStateWrite=now;
+  if(room.isHost){
+    const last=room.published;
+    const key=roomKeyFor(activeItem,currentSelection());
+    const expected=last&&last.pos!=null?(last.paused?last.pos:last.pos+(now-last.at)/1000):null;
+    const jump=expected==null||Math.abs(pos-expected)>3;
+    const discontinuity=!last||last.key!==key||last.paused!==paused||jump;
+    if(discontinuity||(!paused&&now-last.at>=ROOM_HOST_INTERVAL)) publishPlayback(pos,paused,discontinuity);
+  }
+  if(!pausedChanged&&now-room.lastMemberWrite<ROOM_MEMBER_INTERVAL) return;
+  room.lastMemberWrite=now;
   window.weflixRooms.setMember(room.code,room.user,{pos,paused,ts:now,seen:now,leftAt:null,key:roomKeyFor(activeItem,currentSelection())}).catch(()=>{});
 }
 function roomPublishAvatar(){
@@ -3008,56 +3104,125 @@ function reloadPlayerAt(seconds){
   hideUnavailable();
   armLoadingSpinner();
 }
-function syncToLeader(auto){
+
+// ---- guests: follow the host ----
+function showRoomOverlay(icon,text,reason){
   if(!room) return;
-  const leader=roomLeader();
-  if(!leader||leader.user===room.user){ showRoomHint("There's nobody to sync to yet."); return; }
-  if(leader.key&&leader.key!==roomKeyFor(activeItem,currentSelection())&&room.data&&room.data.item&&leader.user===room.data.host){
-    openPlayer(room.data.item,room.data.selection);
-    room.pendingFollowSync=true;
-    showRoomHint("Switching to what "+leader.user+" is watching…");
+  room.holdReason=reason;
+  roomOverlayIcon.textContent=icon;
+  roomOverlayText.textContent=text;
+  roomOverlay.classList.toggle("is-solid",reason!=="starting");
+  roomOverlay.hidden=false;
+}
+function hideRoomOverlay(){
+  roomOverlay.hidden=true;
+  roomOverlay.classList.remove("is-solid");
+  if(room) room.holdReason="";
+}
+// put the guest's player on hold (it can't be paused from outside, so it's unloaded)
+function holdGuestPlayer(reason,pos){
+  if(!room||room.isHost) return;
+  if(frame.src&&frame.src!=="about:blank") frame.src="about:blank";
+  room.guestLoaded=false;
+  room.loadTarget=null;
+  hideLoadingSpinner();
+  hideUnavailable();
+  const host=room.data?room.data.host:"the host";
+  if(reason==="paused") showRoomOverlay("⏸","Paused by "+host+(pos!=null?" at "+formatClock(pos):""),reason);
+  else if(reason==="joining") showRoomOverlay("👥","Joining "+host+"…",reason);
+  else showRoomOverlay("⏳","Waiting for "+host+" to press play",reason);
+}
+function loadGuestAt(pos,why){
+  if(!room||room.isHost||!activeItem) return;
+  const target=Math.max(0,pos);
+  room.guestLoaded=true;
+  room.lastGuestLoad=Date.now();
+  room.loadTarget=target;
+  room.tapHintShown=false;
+  reloadPlayerAt(target);
+  showRoomOverlay("▶",why==="drift"?"Catching up with "+room.data.host+"…":"Starting with "+room.data.host+" at "+formatClock(target)+"…","starting");
+  setTimeout(()=>{ if(room&&room.holdReason==="starting") hideRoomOverlay(); },2500);
+}
+function guestTick(){
+  if(!room||room.isHost||!room.data||!room.data.item) return;
+  const now=Date.now();
+  const data=room.data;
+  const hostKey=roomKeyFor(data.item,data.selection);
+  // 1. be on the same title/episode as the host
+  if(roomKeyFor(activeItem,currentSelection())!==hostKey){
+    if(room.followKey===hostKey&&now-room.lastFollow<8000) return;
+    room.followKey=hostKey;
+    room.lastFollow=now;
+    addRoomSystemLine("Following "+data.host+" to "+describeSelection(data.item,data.selection)+".");
+    openPlayer(data.item,data.selection);
+    holdGuestPlayer("waiting");
     return;
   }
-  const target=estimatedPosition(leader);
-  if(target==null){ showRoomHint(leader.user+" hasn't started playing yet."); return; }
-  const jumpTo=Math.max(0,target+(leader.paused?0:3));
-  reloadPlayerAt(jumpTo);
-  showRoomHint((auto?"Caught up with ":"Synced to ")+leader.user+" at "+formatClock(jumpTo)+(leader.paused?" — they're paused right now.":" — press play if it doesn't start by itself."),9000);
-}
-function startRoomCountdown(){
-  if(!room||!window.weflixRooms) return;
-  const leader=roomLeader();
-  const reference=leader&&leader.user!==room.user?estimatedPosition(leader):(room.myState?room.myState.pos:0);
-  const pos=Math.max(0,Math.floor(reference||0));
-  roomCountdownBtn.disabled=true;
-  setTimeout(()=>{ roomCountdownBtn.disabled=false; },5000);
-  window.weflixRooms.update(room.code,{countdownAt:Date.now()+4500,countdownPos:pos,countdownBy:room.user,updatedAt:Date.now()})
-    .catch(()=>showRoomHint("Couldn't start the countdown — check your connection."));
-}
-function runCountdown(at,pos,by){
-  if(!room) return;
-  addRoomSystemLine(by+" started a countdown"+(pos>1?" from "+formatClock(pos):"")+".");
-  reloadPlayerAt(pos);
-  roomCountdownEl.hidden=false;
-  roomCountdownText.textContent="Get ready…";
-  clearInterval(room.countdownTimer);
-  const tick=()=>{
-    if(!room){ roomCountdownEl.hidden=true; return; }
-    const left=Math.ceil((at-Date.now())/1000);
-    if(left>0){
-      roomCountdownNum.textContent=left<=3?String(left):"";
-      roomCountdownText.textContent=left<=3?"Starting together…":"Get ready…";
-      return;
+  const pb=hostPlayback();
+  // 2. host hasn't started yet, or is paused → hold
+  if(!pb||pb.paused){
+    const reason=pb?"paused":"waiting";
+    if(room.guestLoaded||room.holdReason!==reason||(pb&&roomOverlayText.textContent.indexOf(formatClock(pb.pos))<0)) holdGuestPlayer(reason,pb?pb.pos:null);
+    room.playbackSeq=pb?pb.seq:room.playbackSeq;
+    return;
+  }
+  // 3. host is playing
+  const target=pb.pos+room.loadDelay;
+  if(!room.guestLoaded){ room.playbackSeq=pb.seq; room.handledSyncSeq=data.syncSeq; loadGuestAt(target,"start"); return; }
+  if(room.handledSyncSeq==null) room.handledSyncSeq=data.syncSeq;
+  if(data.syncSeq!==room.handledSyncSeq){ room.handledSyncSeq=data.syncSeq; room.playbackSeq=pb.seq; loadGuestAt(target,"sync"); return; }
+  const mine=myPosition();
+  const hostJumped=room.playbackSeq!==pb.seq;
+  room.playbackSeq=pb.seq;
+  if(mine==null||!room.myState||room.myState.at<room.lastGuestLoad){
+    // loaded but the player hasn't started — usually the browser wants a tap first
+    if(now-room.lastGuestLoad>9000&&!room.tapHintShown){
+      room.tapHintShown=true;
+      showRoomHint("If the video hasn't started, tap ▶ in the player once — it'll stay in sync after that.",15000);
     }
-    clearInterval(room.countdownTimer);
-    roomCountdownNum.textContent="▶";
-    roomCountdownText.textContent="Press play now!";
-    setTimeout(()=>{ roomCountdownEl.hidden=true; },2600);
-  };
-  tick();
-  room.countdownTimer=setInterval(tick,200);
+    return;
+  }
+  const drift=mine-pb.pos;
+  if(Math.abs(drift)>ROOM_DRIFT_LIMIT&&(hostJumped||now-room.lastGuestLoad>ROOM_RELOAD_COOLDOWN)){
+    loadGuestAt(target,"drift");
+  }
+}
+function guestResyncNow(){
+  if(!room||room.isHost) return;
+  const pb=hostPlayback();
+  if(!pb){ showRoomHint(room.data?room.data.host+" hasn't pressed play yet.":"Waiting for the host."); return; }
+  if(pb.paused){ holdGuestPlayer("paused",pb.pos); return; }
+  loadGuestAt(pb.pos+room.loadDelay,"sync");
 }
 
+// ---- host controls ----
+function hostSyncEveryone(){
+  if(!room||!room.isHost||!window.weflixRooms) return;
+  roomSyncAllBtn.disabled=true;
+  setTimeout(()=>{ roomSyncAllBtn.disabled=false; },4000);
+  if(room.myState) publishPlayback(myPosition(),room.myState.paused,true);
+  window.weflixRooms.update(room.code,{syncSeq:(room.data.syncSeq||0)+1,updatedAt:Date.now()})
+    .then(()=>showRoomHint("Everyone's being lined up with you.",4000))
+    .catch(()=>showRoomHint("Couldn't reach the room — check your connection."));
+}
+function hostSetMuted(user,muted){
+  if(!room||!room.isHost||!window.weflixRooms) return;
+  window.weflixRooms.update(room.code,{muted:{[user]:muted?Date.now():0},updatedAt:Date.now()}).catch(()=>{});
+  addRoomSystemLine((muted?"🔇 You muted ":"🔊 You unmuted ")+user+".");
+}
+function hostKick(user){
+  if(!room||!room.isHost||!window.weflixRooms||user===room.user) return;
+  const now=Date.now();
+  window.weflixRooms.update(room.code,{kicked:{[user]:now},updatedAt:now}).catch(()=>{});
+  window.weflixRooms.setMember(room.code,user,{leftAt:now}).catch(()=>{});
+  addRoomSystemLine("🚪 You removed "+user+" from the room.");
+}
+function hostMakeHost(user){
+  if(!room||!room.isHost||!window.weflixRooms||user===room.user) return;
+  window.weflixRooms.update(room.code,{host:user,updatedAt:Date.now()}).catch(()=>{});
+}
+
+// ---- UI ----
 function showRoomPanel(code){
   roomPanel.hidden=false;
   roomCodeEl.textContent=code;
@@ -3069,30 +3234,50 @@ function showRoomPanel(code){
 }
 function hideRoomPanel(){
   roomPanel.hidden=true;
-  roomCountdownEl.hidden=true;
+  hideRoomOverlay();
+  modal.classList.remove("room-guest-mode");
+  roomChatInput.disabled=false;
+  roomChatSend.disabled=false;
+  roomChatInput.placeholder="Say something…";
   watchTogetherBtn.textContent="👥 Watch together";
   watchTogetherBtn.classList.remove("is-active");
 }
 function updateRoomRoleUi(){
   if(!room||!room.data) return;
-  roomSyncBtn.hidden=room.isHost;
-  roomSyncBtn.textContent="⟲ Sync to "+room.data.host;
+  roomResyncBtn.hidden=room.isHost;
+  roomSyncAllBtn.hidden=!room.isHost;
+  modal.classList.toggle("room-guest-mode",!room.isHost);
+  roomRoleEl.textContent=room.isHost
+    ?"You're the host — play, pause and skip in your player and everyone follows."
+    :room.data.host+" is the host and controls playback. Your player follows them automatically.";
+  const muted=isMutedIn(room.data,room.user);
+  roomChatInput.disabled=muted;
+  roomChatSend.disabled=muted;
+  roomChatInput.placeholder=muted?"The host muted you":"Say something…";
+}
+function makeChipButton(label,title,handler){
+  const button=document.createElement("button");
+  button.type="button";
+  button.className="room-member-action";
+  button.textContent=label;
+  button.title=title;
+  button.setAttribute("aria-label",title);
+  button.addEventListener("click",event=>{ event.stopPropagation(); handler(button); });
+  return button;
 }
 function renderRoomMembers(){
   if(!room) return;
-  if(!room.memberChips) room.memberChips={};
-  const hostName=room.data&&room.data.host;
-  const hostKey=room.data?roomKeyFor(room.data.item,room.data.selection):"";
+  const data=room.data||{kicked:{},muted:{}};
+  const hostName=data.host;
+  const hostKey=data.item?roomKeyFor(data.item,data.selection):"";
   const myKey=roomKeyFor(activeItem,currentSelection());
-  const myPos=room.myState?estimatedPosition(room.myState):null;
+  const pb=hostPlayback();
   const people=Object.values(room.members)
-    .filter(member=>member.user===room.user||memberOnline(member))
+    .filter(member=>member&&member.user&&(member.user===room.user||memberOnline(member))&&!data.kicked[member.user])
     .sort((a,b)=>(a.user===hostName?-1:b.user===hostName?1:(a.joinedAt||0)-(b.joinedAt||0)));
-  let driftHint="";
   const present=new Set();
   people.forEach(member=>{
-    const user=String(member.user||"");
-    if(!user) return;
+    const user=String(member.user).slice(0,60);
     present.add(user);
     const isMe=user===room.user;
     let chip=room.memberChips[user];
@@ -3105,27 +3290,44 @@ function renderRoomMembers(){
       const name=document.createElement("strong");
       const status=document.createElement("small");
       text.append(name,status);
-      element.append(picture,text);
-      chip=room.memberChips[user]={element,picture,name,status,avatarKey:null};
+      const actions=document.createElement("div");
+      actions.className="room-member-actions";
+      const muteBtn=makeChipButton("🔇","Mute in chat",()=>hostSetMuted(user,!isMutedIn(room.data,user)));
+      const hostBtn=makeChipButton("👑","Make host",()=>hostMakeHost(user));
+      const kickBtn=makeChipButton("✕","Remove from room",button=>{
+        if(button.dataset.confirm!=="1"){
+          button.dataset.confirm="1"; button.textContent="Remove?"; button.classList.add("is-confirm");
+          setTimeout(()=>{ button.dataset.confirm=""; button.textContent="✕"; button.classList.remove("is-confirm"); },3000);
+          return;
+        }
+        hostKick(user);
+      });
+      actions.append(muteBtn,hostBtn,kickBtn);
+      element.append(picture,text,actions);
+      chip=room.memberChips[user]={element,picture,name,status,actions,muteBtn,avatarKey:null};
     }
-    chip.element.className="room-member"+(isMe?" is-me":"");
+    chip.element.className="room-member"+(isMe?" is-me":"")+(user===hostName?" is-host":"");
     const avatar=isMe?avatarFor(user):member.avatar;
     const avatarKey=JSON.stringify(avatar||null);
     if(chip.avatarKey!==avatarKey){ chip.avatarKey=avatarKey; renderAvatarInto(chip.picture,avatar,user); }
-    chip.name.textContent=user+(isMe?" (you)":"")+(user===hostName?" 👑":"");
-    const state=isMe&&room.myState?{...member,...room.myState,key:myKey}:member;
-    const position=estimatedPosition(state);
+    const muted=isMutedIn(data,user);
+    chip.name.textContent=user+(isMe?" (you)":"")+(user===hostName?" 👑":"")+(muted?" 🔇":"");
+    chip.actions.hidden=!room.isHost||isMe;
+    chip.muteBtn.textContent=muted?"🔊":"🔇";
+    chip.muteBtn.title=chip.muteBtn.ariaLabel=muted?"Unmute in chat":"Mute in chat";
+    const position=isMe?myPosition():memberPosition(member);
+    const paused=isMe?(room.myState?room.myState.paused:true):member.paused;
+    const key=isMe?myKey:member.key;
     let statusText;
-    if(state.key&&hostKey&&state.key!==hostKey) statusText="watching something else";
+    if(key&&hostKey&&key!==hostKey) statusText="switching…";
+    else if(!isMe&&user!==hostName&&pb&&pb.paused) statusText="⏸ held by host";
+    else if(isMe&&!room.isHost&&room.holdReason&&room.holdReason!=="starting") statusText=room.holdReason==="paused"?"⏸ held by host":"waiting for host";
     else if(position==null) statusText="not started yet";
     else{
-      statusText=(state.paused?"⏸ ":"▶ ")+formatClock(position);
-      if(!isMe&&myPos!=null&&state.key===myKey){
-        const diff=position-myPos;
-        if(Math.abs(diff)>=3) statusText+=" · "+Math.round(Math.abs(diff))+"s "+(diff>0?"ahead":"behind");
-        if(user===hostName&&!room.isHost&&!state.paused&&room.myState&&!room.myState.paused&&Math.abs(diff)>8){
-          driftHint="You're "+Math.round(Math.abs(diff))+"s "+(diff>0?"behind ":"ahead of ")+hostName+" — tap “Sync to "+hostName+"” to line up.";
-        }
+      statusText=(paused?"⏸ ":"▶ ")+formatClock(position);
+      if(user!==hostName&&pb&&!pb.paused&&!paused){
+        const diff=position-pb.pos;
+        statusText+=Math.abs(diff)<3?" · in sync":" · "+Math.round(Math.abs(diff))+"s "+(diff<0?"behind":"ahead");
       }
     }
     if(chip.status.textContent!==statusText) chip.status.textContent=statusText;
@@ -3136,13 +3338,15 @@ function renderRoomMembers(){
   });
   if(Date.now()>=room.hintLockUntil){
     const others=people.filter(member=>member.user!==room.user);
-    roomHintEl.textContent=driftHint||(others.length?"":"Waiting for someone to join — copy the invite link and send it.");
+    roomHintEl.textContent=others.length?"":"Waiting for someone to join — copy the invite link and send it.";
   }
 }
 function renderRoomMessages(){
   if(!room) return;
   const nearBottom=roomMessagesEl.scrollHeight-roomMessagesEl.scrollTop-roomMessagesEl.clientHeight<50;
-  const entries=[...room.messages,...room.systemLines].sort((a,b)=>(a.ts||0)-(b.ts||0)).slice(-80);
+  const muted=(room.data&&room.data.muted)||{};
+  const entries=[...room.messages.filter(entry=>!(muted[entry.user]&&(entry.ts||0)>=muted[entry.user])),...room.systemLines]
+    .sort((a,b)=>(a.ts||0)-(b.ts||0)).slice(-80);
   const nodes=entries.map(entry=>{
     const line=document.createElement("div");
     if(entry.system){
@@ -3159,9 +3363,9 @@ function renderRoomMessages(){
     const body=document.createElement("div");
     body.className="room-message-body";
     const meta=document.createElement("small");
-    meta.textContent=(isMe?"You":entry.user)+" · "+new Date(entry.ts||Date.now()).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+    meta.textContent=(isMe?"You":String(entry.user||"").slice(0,60))+" · "+new Date(entry.ts||Date.now()).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
     const textEl=document.createElement("p");
-    textEl.textContent=String(entry.text||"");
+    textEl.textContent=String(entry.text||"").slice(0,300);
     body.append(meta,textEl);
     line.append(picture,body);
     return line;
@@ -3175,8 +3379,8 @@ watchTogetherBtn.addEventListener("click",()=>{
   else createRoom();
 });
 document.querySelector("#roomLeaveBtn").addEventListener("click",()=>{ leaveRoom(); });
-roomSyncBtn.addEventListener("click",()=>syncToLeader(false));
-roomCountdownBtn.addEventListener("click",startRoomCountdown);
+roomResyncBtn.addEventListener("click",guestResyncNow);
+roomSyncAllBtn.addEventListener("click",hostSyncEveryone);
 roomCopyBtn.addEventListener("click",()=>{
   if(!room) return;
   const link=location.origin+location.pathname+"?room="+room.code;
@@ -3186,10 +3390,10 @@ roomCopyBtn.addEventListener("click",()=>{
 });
 document.querySelector("#roomChatForm").addEventListener("submit",event=>{
   event.preventDefault();
-  const input=document.querySelector("#roomChatInput");
-  const text=input.value.trim().slice(0,300);
+  const text=roomChatInput.value.trim().slice(0,300);
   if(!room||!text||!window.weflixRooms) return;
-  input.value="";
+  if(isMutedIn(room.data,room.user)){ showRoomHint("The host muted you in chat."); return; }
+  roomChatInput.value="";
   window.weflixRooms.sendMessage(room.code,{user:room.user,text,ts:Date.now()}).catch(()=>addRoomSystemLine("That message didn't send — check your connection."));
 });
 
