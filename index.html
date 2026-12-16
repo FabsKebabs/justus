@@ -1,14 +1,24 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script>
+    // GitHub Pages has no real /movies, /tv, /room/… pages, so 404.html sends those visits here
+    // with the address saved; put it back before the site reads it (see 404.html).
+    (function(){
+      var path=null;
+      try{ path=sessionStorage.getItem("weflix.path"); sessionStorage.removeItem("weflix.path"); }catch(e){}
+      if(!path){ var m=location.search.match(/[?&]p=([^&]*)/); if(m) try{ path=decodeURIComponent(m[1]); }catch(e){} }
+      if(path&&path.charAt(0)==="/"&&path.charAt(1)!=="/") history.replaceState(null,"",path);
+    })();
+  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="WeFlix — browse and watch movies, TV shows, and anime.">
   <title>WeFlix | Watch something great</title>
-  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
-  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="preconnect" href="https://api.themoviedb.org">
   <link rel="preconnect" href="https://image.tmdb.org">
   <link rel="preconnect" href="https://graphql.anilist.co">
@@ -20,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216225653">
+  <link rel="stylesheet" href="/style.css?v=20261216232556">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -197,14 +207,14 @@
   </div>
 
   <header class="topbar" id="topbar">
-    <a class="brand" href="./?view=movies&page=1" aria-label="WeFlix home">We<span>Flix</span></a>
+    <a class="brand" href="/" aria-label="WeFlix home">We<span>Flix</span></a>
     <nav data-catalog-nav aria-label="Main navigation">
-      <a data-view="movies" href="?view=movies&page=1">Movies</a>
-      <a data-view="tv" href="?view=tv&page=1">TV Shows</a>
-      <a data-view="anime" href="?view=anime&page=1">Anime</a>
-      <a data-view="schedule" href="?view=schedule">Schedule</a>
-      <a data-view="list" href="?view=list&page=1">My List</a>
-      <a data-view="friends" href="?view=friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
+      <a data-view="movies" href="/movies">Movies</a>
+      <a data-view="tv" href="/tv">TV Shows</a>
+      <a data-view="anime" href="/anime">Anime</a>
+      <a data-view="schedule" href="/schedule">Schedule</a>
+      <a data-view="list" href="/my-list">My List</a>
+      <a data-view="friends" href="/friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
       <button type="button" class="chat-toggle" id="chatToggle" aria-label="Messages" hidden><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-badge" id="chatBadge" hidden></span></button>
       <div class="profile-menu" id="profileMenu">
         <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
@@ -455,7 +465,7 @@
     </div>
   </div>
 
-  <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
+  <footer><a class="brand" href="/">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, writeBatch, deleteField, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
@@ -690,6 +700,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216225653"></script>
+  <script src="/script.js?v=20261216232556"></script>
 </body>
 </html>

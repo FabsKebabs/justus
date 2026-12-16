@@ -43,6 +43,10 @@ class WeFlixHandler(SimpleHTTPRequestHandler):
         if tv_episodes:
             self.handle_tv_details(int(tv_episodes.group(1)), int(tv_episodes.group(2)))
             return
+        # clean addresses (/movies, /tv/page/2, /room/ABC123…) aren't files: serve the app, like
+        # 404.html does on GitHub Pages
+        if not request_path.path.startswith("/api/") and not (ROOT / request_path.path.lstrip("/")).exists():
+            self.path = "/index.html" + ("?" + request_path.query if request_path.query else "")
         super().do_GET()
 
     def fetch_tmdb(self, endpoint):

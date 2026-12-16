@@ -868,14 +868,57 @@ const views={
   ours:{title:"Our List",type:null,source:"ours",apiType:null,eyebrow:"YOUR SHARED LIST",note:"Shared with your friend · updates live"}
 };
 const SOCIAL_VIEW=["friends","ours"];
+// ---- Addresses ----
+// Clean paths: /movies, /tv, /anime, /schedule, /my-list, /friends, /our-list/<friend>, page N as
+// /movies/page/N, room invites as /room/<code>; search and filters stay as ?q=…&genre=…&year=….
+// Old-style links (?view=movies&page=1, ?room=CODE, ?view=ours&with=…) are still understood and
+// tidied into the clean form. GitHub Pages only serves real files, so 404.html hands those
+// paths back to index.html, which restores them before this runs (see both files).
+const ROUTE_PATHS={movies:"movies",tv:"tv",anime:"anime",schedule:"schedule",list:"my-list",friends:"friends",ours:"our-list"};
+function parseRoute(href){
+  const url=new URL(href);
+  const parts=url.pathname.split("/").filter(Boolean).map(part=>{ try{ return decodeURIComponent(part); }catch{ return part; } });
+  const route={view:url.searchParams.get("view")||"",page:url.searchParams.get("page")||"",withUser:url.searchParams.get("with")||"",room:url.searchParams.get("room")||"",
+    q:url.searchParams.get("q")||"",genre:url.searchParams.get("genre")||"",year:url.searchParams.get("year")||"",season:url.searchParams.get("season")||""};
+  if(parts[0]==="room"&&parts[1]) route.room=parts[1];
+  else if(parts.length){
+    const key=Object.keys(ROUTE_PATHS).find(name=>ROUTE_PATHS[name]===parts[0]);
+    if(key){
+      route.view=key;
+      if(key==="ours"&&parts[1]&&parts[1]!=="page") route.withUser=parts[1];
+      const pageAt=parts.indexOf("page");
+      if(pageAt>=0&&parts[pageAt+1]) route.page=parts[pageAt+1];
+    }
+  }
+  return route;
+}
+function routeHref({view="movies",page=1,q="",genre="",year="",season="",withUser=""}={}){
+  let path="/"+(ROUTE_PATHS[view]||"movies");
+  if(view==="ours"&&withUser) path+="/"+encodeURIComponent(withUser);
+  if(Number(page)>1) path+="/page/"+Number(page);
+  const params=new URLSearchParams();
+  if(q) params.set("q",q);
+  if(genre) params.set("genre",genre);
+  if(year) params.set("year",year);
+  if(season) params.set("season",season);
+  const query=params.toString();
+  return path+(query?"?"+query:"");
+}
 const pageUrl=new URL(location.href);
-const viewKey=views[pageUrl.searchParams.get("view")]?pageUrl.searchParams.get("view"):"movies";
+const route=parseRoute(location.href);
+const viewKey=views[route.view]?route.view:"movies";
 const view=views[viewKey];
-const requestedPage=Math.max(1,Number.parseInt(pageUrl.searchParams.get("page"),10)||1);
-const searchQuery=(pageUrl.searchParams.get("q")||"").trim();
-const requestedGenre=pageUrl.searchParams.get("genre")||"";
-const requestedYear=pageUrl.searchParams.get("year")||"";
-const requestedSeason=pageUrl.searchParams.get("season")||"";
+const requestedPage=Math.max(1,Number.parseInt(route.page,10)||1);
+const searchQuery=route.q.trim();
+const requestedGenre=route.genre;
+const requestedYear=route.year;
+const requestedSeason=route.season;
+// show the clean address straight away (keeps a bare "/" as the home page)
+(()=>{
+  const clean=routeHref({view:viewKey,page:requestedPage,q:searchQuery,genre:requestedGenre,year:requestedYear,season:requestedSeason,withUser:route.withUser});
+  const isHome=location.pathname==="/"&&!location.search&&viewKey==="movies";
+  if(!isHome&&clean!==location.pathname+location.search) history.replaceState(null,"",clean+location.hash);
+})();
 let selectedGenres=requestedGenre?requestedGenre.split("|").filter(Boolean):[];
 const grid=document.querySelector("#posterGrid");
 const search=document.querySelector("#search");
@@ -1672,12 +1715,7 @@ heroInfo.addEventListener("click",()=>{if(heroItem) openInfo(heroItem)});
 window.addEventListener("scroll",()=>{topbar.classList.toggle("scrolled",window.scrollY>10)},{passive:true});
 
 function pageHref(page,query=search.value.trim(),genre=currentGenreParam(),year=yearFilter.value,season=currentSeasonParam()){
-  const params=new URLSearchParams({view:viewKey,page:String(page)});
-  if(query) params.set("q",query);
-  if(genre) params.set("genre",genre);
-  if(year) params.set("year",year);
-  if(season) params.set("season",season);
-  return "?"+params.toString();
+  return routeHref({view:viewKey,page,q:query,genre,year,season,withUser:route.withUser});
 }
 function addPageLink(label,page,className=""){
   const anchor=document.createElement("a");
@@ -1705,14 +1743,7 @@ function renderPagination(){
 }
 
 function updateAddress(page,query,genre=currentGenreParam(),year=yearFilter.value,season=currentSeasonParam()){
-  const next=new URL(location.href);
-  next.searchParams.set("view",viewKey);
-  next.searchParams.set("page",String(page));
-  if(query) next.searchParams.set("q",query); else next.searchParams.delete("q");
-  if(genre) next.searchParams.set("genre",genre); else next.searchParams.delete("genre");
-  if(year) next.searchParams.set("year",year); else next.searchParams.delete("year");
-  if(season) next.searchParams.set("season",season); else next.searchParams.delete("season");
-  history.replaceState(null,"",next);
+  history.replaceState(null,"",routeHref({view:viewKey,page,q:query,genre,year,season,withUser:route.withUser})+location.hash);
 }
 
 function renderSkeletonCards(container,count=10){
@@ -3000,7 +3031,7 @@ function savedLoadDelay(){
   }catch{ return 3; }
 }
 let room=null;
-let pendingRoomCode=(pageUrl.searchParams.get("room")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
+let pendingRoomCode=(route.room||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
 const watchTogetherBtn=document.querySelector("#watchTogetherBtn");
 const roomPanel=document.querySelector("#roomPanel");
 const roomCodeEl=document.querySelector("#roomCode");
@@ -3862,7 +3893,7 @@ roomResyncBtn.addEventListener("click",guestResyncNow);
 roomSyncAllBtn.addEventListener("click",hostSyncEveryone);
 roomCopyBtn.addEventListener("click",()=>{
   if(!room) return;
-  const link=location.origin+location.pathname+"?room="+room.code;
+  const link=location.origin+"/room/"+room.code;
   const done=()=>{ roomCopyBtn.textContent="Link copied"; setTimeout(()=>{ roomCopyBtn.textContent="Copy invite link"; },2200); };
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done).catch(()=>showRoomHint("Invite link: "+link,20000));
   else showRoomHint("Invite link: "+link,20000);
@@ -3965,7 +3996,7 @@ if(adminMovieSearch) adminMovieSearch.addEventListener("input",()=>{
     results.slice(0,8).forEach(movie=>{
       const button=document.createElement("button"); button.type="button"; button.className="admin-result";
       const img=document.createElement("img");
-      img.src=movie.poster_path?("https://image.tmdb.org/t/p/w92"+movie.poster_path):"icons/favicon-32.png";
+      img.src=movie.poster_path?("https://image.tmdb.org/t/p/w92"+movie.poster_path):"/icons/favicon-32.png";
       img.alt="";
       const span=document.createElement("span"); span.textContent=movie.title+(movie.year?" ("+movie.year+")":"");
       button.append(img,span);
@@ -4473,13 +4504,13 @@ function onFriendsChanged(raw){
   const incoming=Object.values(next).filter(entry=>entry.status==="incoming").map(entry=>entry.user);
   if(social.knownIncoming){
     const fresh=incoming.filter(name=>!social.knownIncoming.includes(name));
-    if(fresh.length) showSocialToast("Friend request","“"+fresh[0]+"” wants to be friends"+(fresh.length>1?" (+"+(fresh.length-1)+" more)":"")+".",[{label:"View",primary:true,run:()=>{ location.href="?view=friends"; }},{label:"Later"}],false,"user-plus");
+    if(fresh.length) showSocialToast("Friend request","“"+fresh[0]+"” wants to be friends"+(fresh.length>1?" (+"+(fresh.length-1)+" more)":"")+".",[{label:"View",primary:true,run:()=>{ location.href="/friends"; }},{label:"Later"}],false,"user-plus");
   }
   social.knownIncoming=incoming;
   // someone accepted your request
   Object.values(next).forEach(entry=>{
     const before=social.friends[entry.user];
-    if(before&&before.status==="outgoing"&&entry.status==="friends") showSocialToast("New friend",entry.user+" accepted your friend request.",[{label:"Open Our List",primary:true,run:()=>{ location.href="?view=ours&with="+encodeURIComponent(entry.user); }},{label:"OK"}],false,"sparkle");
+    if(before&&before.status==="outgoing"&&entry.status==="friends") showSocialToast("New friend",entry.user+" accepted your friend request.",[{label:"Open Our List",primary:true,run:()=>{ location.href=routeHref({view:"ours",withUser:entry.user}); }},{label:"OK"}],false,"sparkle");
   });
   social.friends=next;
   // listen to each friend's profile (avatar + online) and each shared list
@@ -4902,11 +4933,11 @@ function reasonFor(candidate,friend,profile){
 }
 
 // =====================================================================
-// Pages: Friends (?view=friends) and Our List (?view=ours&with=name)
+// Pages: Friends (/friends) and Our List (/our-list/<name>)
 // =====================================================================
 const friendsView=document.querySelector("#friendsView");
 const oursView=document.querySelector("#oursView");
-const oursFriend=viewKey==="ours"?cleanUsername(pageUrl.searchParams.get("with")):"";
+const oursFriend=viewKey==="ours"?cleanUsername(route.withUser):"";
 let socialRenderTimer=null;
 let oursRecVersion=0;
 function renderSocialViews(){
@@ -5011,7 +5042,7 @@ function renderFriendsPage(){
     const queued=entries.length-watched;
     const card=document.createElement("article");
     card.className="friend-card";
-    card.addEventListener("click",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); });
+    card.addEventListener("click",()=>{ location.href=routeHref({view:"ours",withUser:name}); });
     const text=document.createElement("div"); text.className="friend-text";
     const title=document.createElement("strong"); title.textContent=name;
     const presence=document.createElement("small"); presence.className=friendOnline(name)?"is-online":""; presence.textContent=friendPresenceText(name);
@@ -5019,7 +5050,7 @@ function renderFriendsPage(){
     text.append(title,presence,stats);
     const actions=document.createElement("div"); actions.className="friend-actions";
     actions.append(
-      socialButton({icon:"users",text:"Our List"},"is-primary",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); }),
+      socialButton({icon:"users",text:"Our List"},"is-primary",()=>{ location.href=routeHref({view:"ours",withUser:name}); }),
       socialButton({icon:"chat",text:"Message"},"",()=>openChat(name)),
       confirmButton("Remove","Remove friend?",()=>removeFriend(name))
     );
@@ -5626,7 +5657,7 @@ async function checkForUpdate(){
   if(updateAvailable){ maybeApplyUpdate(); return; }
   if(!RUNNING_VERSION) return;
   try{
-    const res=await fetch("index.html?update-check="+Date.now(),{cache:"no-store"});
+    const res=await fetch("/index.html?update-check="+Date.now(),{cache:"no-store"});
     if(!res.ok) return;
     const match=(await res.text()).match(/script\.js\?v=([\w.-]+)/);
     if(match&&match[1]!==RUNNING_VERSION){ updateAvailable=true; maybeApplyUpdate(); }

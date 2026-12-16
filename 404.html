@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <title>WeFlix</title>
+  <script>
+    // GitHub Pages only serves real files, so clean addresses like /movies, /tv/page/2 or
+    // /room/ABC123 land here. Save the address and hand over to the site, which puts it back
+    // in the address bar before it reads it (see the first script in index.html).
+    (function(){
+      var path=location.pathname+location.search+location.hash;
+      var saved=false;
+      try{ sessionStorage.setItem("weflix.path",path); saved=true; }catch(e){}
+      location.replace(saved?"/":"/?p="+encodeURIComponent(path));
+    })();
+  </script>
+  <style>html,body{margin:0;background:#0b0c10}</style>
+</head>
+<body></body>
+</html>
