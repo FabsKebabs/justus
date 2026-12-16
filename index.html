@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216183119">
+  <link rel="stylesheet" href="style.css?v=20261216183409">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -274,10 +274,6 @@
         <div class="ours-head" id="oursHead"></div>
         <p class="empty-state" id="oursEmpty" hidden></p>
         <div id="oursBody">
-          <section class="social-section">
-            <div class="ours-section-head"><p class="eyebrow">PICKED FOR YOU TWO</p><small id="oursRecNote"></small></div>
-            <div class="poster-grid ours-grid" id="oursRecs"></div>
-          </section>
           <section class="social-section" id="oursQueueSection">
             <p class="eyebrow">UP NEXT TOGETHER</p>
             <div class="poster-grid ours-grid" id="oursQueue"></div>
@@ -285,6 +281,10 @@
           <section class="social-section" id="oursWatchedSection">
             <p class="eyebrow">WATCHED TOGETHER</p>
             <div class="poster-grid ours-grid" id="oursWatched"></div>
+          </section>
+          <section class="social-section" id="oursRecsSection">
+            <div class="ours-section-head"><p class="eyebrow">PICKED FOR YOU TWO</p><small id="oursRecNote"></small></div>
+            <div class="poster-grid ours-grid" id="oursRecs"></div>
           </section>
         </div>
       </div>
@@ -639,6 +639,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216183119"></script>
+  <script src="script.js?v=20261216183409"></script>
 </body>
 </html>

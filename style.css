@@ -756,3 +756,7 @@ nav a{white-space:nowrap}
 .ours-menu{position:fixed;top:0;left:0;z-index:1200;min-width:0}
 .friends-list{grid-template-columns:repeat(auto-fill,minmax(410px,1fr))}@media(max-width:600px){.friends-list{grid-template-columns:1fr}}
 .friend-card .friend-actions{gap:6px;flex-wrap:nowrap}.friend-card .social-btn{padding:7px 11px}
+#oursBody{display:flex;flex-direction:column;gap:40px}
+#oursBody .social-section>.eyebrow,#oursBody .ours-section-head{margin-bottom:14px}
+.ours-grid .poster-card{display:flex;flex-direction:column}
+.ours-add{align-self:flex-start;margin-top:8px}
