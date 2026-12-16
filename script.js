@@ -886,6 +886,40 @@ function markFiltersPending(){
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
+const playerPanel=modal.querySelector(".player-panel");
+const playerFrameWrap=document.querySelector("#playerFrameWrap");
+const watchTogetherControl=document.querySelector("#watchTogetherBtn");
+let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
+function isBigBuckBunny(item){return Boolean(item&&item.type==="Movie"&&Number(item.tmdbId)===10378);}
+function ensurePlayerExtras(){
+  if(!playerServerChooser){
+    playerServerChooser=document.createElement("div");
+    playerServerChooser.className="player-server-chooser";
+    playerServerChooser.setAttribute("aria-label","Choose a playback server");
+    const heading=document.createElement("p"); heading.textContent="Choose a server";
+    const choices=document.createElement("div"); choices.className="player-server-options";
+    [["main","Main server"],["vidcore","Vidcore"]].forEach(([server,label])=>{
+      const button=document.createElement("button"); button.type="button"; button.className="player-server-option"; button.textContent=label;
+      button.addEventListener("click",()=>loadPlayerServer(server)); choices.append(button);
+    });
+    playerServerChooser.append(heading,choices); playerFrameWrap.before(playerServerChooser);
+  }
+  if(!playerSizeToggle){
+    playerSizeToggle=document.createElement("button"); playerSizeToggle.type="button"; playerSizeToggle.className="player-size-toggle"; playerSizeToggle.textContent="Expand player";
+    playerSizeToggle.addEventListener("click",()=>{
+      const expanded=playerPanel.classList.toggle("is-expanded"); playerSizeToggle.textContent=expanded?"Restore size":"Expand player"; playerSizeToggle.setAttribute("aria-pressed",String(expanded));
+    });
+    document.querySelector(".player-heading-actions").insertBefore(playerSizeToggle,document.querySelector(".player-heading-actions").firstChild);
+  }
+}
+function showPlayerServerChooser(){
+  ensurePlayerExtras(); activePlayerServer="main"; frame.src="about:blank"; playerFrameWrap.hidden=true; playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
+}
+function loadPlayerServer(server){
+  if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=server==="vidcore"?"vidcore":"main";
+  playerServerChooser.hidden=true; playerFrameWrap.hidden=false; watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
+  frame.src=activePlayerServer==="vidcore"?"https://vidcore.io/movie/10378?autoPlay=true":anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
+}
 const kind=document.querySelector("#playerKind");
 const episodeBrowser=document.querySelector("#episodeBrowser");
 const episodeList=document.querySelector("#episodeList");
@@ -1569,6 +1603,11 @@ async function loadCatalog(page=1,query=searchQuery,filters={genre:currentGenreP
       return loadCatalog(state.page,query,filters);
     }
     const items=(payload.results||[]).map(result=>toItem(result));
+    if(viewKey==="movies"&&page===1&&!query&&!filters.genre&&!filters.year&&!items.some(item=>Number(item.tmdbId)===10378)){
+      const bunny=await tmdbFetch("movie/10378").catch(()=>null);
+      if(version!==requestVersion)return;
+      items.unshift(toItem(bunny?{...bunny,year:(bunny.release_date||"2008").slice(0,4)}:{id:10378,title:"Big Buck Bunny",year:"2008"},"Movie"));
+    }
     grid.replaceChildren();
     items.forEach(item=>grid.append(makeCard(item)));
     if(heroReady) heroReady.then(ok=>{ if(!ok&&version===requestVersion) renderHero(items[0]||null); });
@@ -2320,7 +2359,11 @@ function openPlayer(item,selection={}){
     fillOptions(seasonSelect,[{value:item.anilistId,label:"Loading seasons…"}]);
     loadAnimeSeasons(item,item.anilistId);
   }
-  frame.src=anthraUrl(item,resumeSelection);
+  ensurePlayerExtras();
+  playerPanel.classList.remove("is-expanded");
+  if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
+  if(isBigBuckBunny(item)&&!room) showPlayerServerChooser();
+  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
@@ -2338,7 +2381,7 @@ function closePlayer(){
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
-  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; episodeBrowser.hidden=true; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
   updateRoomPill();
 }
 
@@ -2441,7 +2484,7 @@ retryPlayerBtn.addEventListener("click",()=>{
   if(!activeItem) return;
   hideUnavailable();
   if(room&&!room.isHost){ guestResyncNow(); return; }
-  frame.src=anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
+  frame.src=activePlayerServer==="vidcore"?"https://vidcore.io/movie/10378?autoPlay=true":anthraUrl(activeItem,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
   armLoadingSpinner();
 });
 troubleButton.addEventListener("click",showUnavailable);
