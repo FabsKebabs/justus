@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261216234238">
+  <link rel="stylesheet" href="/style.css?v=20261216235311">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -551,17 +551,32 @@
             if(!who || !who.username){ await signOut(auth); throw {code:"weflix/no-access"}; }
             return who;
           }
+          // No username record yet. The old plain-text list may already be locked away (security
+          // rules), so first try a secure login that an earlier attempt already created.
           const legacy = await legacyAccounts();
-          const canonical = Object.keys(legacy).find(name => name.toLowerCase() === key);
-          if(!canonical || legacy[canonical] !== password) throw {code:"auth/invalid-credential"};
+          let canonical = Object.keys(legacy).find(name => name.toLowerCase() === key)
+            || (key === nameKey(adminName) ? adminName : String(typed).trim());
           const email = emailSlug(canonical) + "@" + LOGIN_DOMAIN;
-          let cred;
-          try{ cred = await createUserWithEmailAndPassword(auth, email, password); }
-          catch(e){ if(e && e.code === "auth/email-already-in-use") cred = await signInWithEmailAndPassword(auth, email, password); else throw e; }
-          if(!(await getDoc(doc(db,"accounts",cred.user.uid))).exists())
-            await setDoc(doc(db,"accounts",cred.user.uid), {username:canonical, email, admin:canonical === adminName, createdAt:Date.now()});
-          await setDoc(doc(db,"logins",key), {email, uid:cred.user.uid});
-          return await accountFor(cred.user);
+          let cred = null;
+          try{ cred = await signInWithEmailAndPassword(auth, email, password); }
+          catch(e){ if(e && (e.code === "auth/too-many-requests" || e.code === "auth/network-request-failed")) throw e; }
+          if(!cred){
+            // move them over from the old list (only possible while that list still exists)
+            if(!legacy[canonical] || legacy[canonical] !== password) throw {code:"auth/invalid-credential"};
+            try{ cred = await createUserWithEmailAndPassword(auth, email, password); }
+            catch(e){ if(e && e.code === "auth/email-already-in-use") cred = await signInWithEmailAndPassword(auth, email, password); else throw e; }
+          }
+          try{
+            let mine = null;
+            try{ mine = await getDoc(doc(db,"accounts",cred.user.uid)); }catch(e){}
+            if(!mine || !mine.exists())
+              await setDoc(doc(db,"accounts",cred.user.uid), {username:canonical, email, admin:canonical === adminName, createdAt:Date.now()});
+            await setDoc(doc(db,"logins",key), {email, uid:cred.user.uid});
+            return await accountFor(cred.user);
+          }catch(e){
+            await signOut(auth).catch(() => {});
+            throw {code:"weflix/not-set-up"};
+          }
         },
         async signOut(){ try{ await signOut(auth); }catch(e){} },
         async verifyPassword(password){
@@ -827,6 +842,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261216234238"></script>
+  <script src="/script.js?v=20261216235311"></script>
 </body>
 </html>

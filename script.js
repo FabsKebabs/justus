@@ -101,9 +101,10 @@ function loginErrorText(error){
   if(code==="weflix/no-access") return "This account doesn't have access any more. Ask "+ADMIN_USER+".";
   if(code==="auth/too-many-requests") return "Too many tries — wait a few minutes, then try again.";
   if(code==="auth/weak-password") return "Your password is too short for the new secure login (it needs 6+ characters). Ask "+ADMIN_USER+" to make you a new one.";
+  if(code==="weflix/not-set-up") return "Your account isn't set up on the new login yet. Ask "+ADMIN_USER+" to create it (Admin → Accounts).";
   if(code==="auth/operation-not-allowed") return "Logins aren't switched on in Firebase yet (Authentication → Email/Password).";
   if(code==="auth/network-request-failed") return "Couldn't reach the login server — check your connection.";
-  return "Couldn't log in right now — try again in a moment.";
+  return "Couldn't log in right now — try again in a moment."+(code?" ("+code+")":"");
 }
 
 (function authGate(){
