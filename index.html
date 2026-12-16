@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216033518">
+  <link rel="stylesheet" href="style.css?v=20261216172536">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -91,6 +91,13 @@
     <ul id="activityToastList"></ul>
   </div>
 
+  <div class="social-toast" id="socialToast" hidden role="status">
+    <button type="button" class="social-toast-close" id="socialToastClose" aria-label="Dismiss">✕</button>
+    <strong class="social-toast-title"></strong>
+    <p class="social-toast-text"></p>
+    <div class="social-toast-actions"></div>
+  </div>
+
   <header class="topbar" id="topbar">
     <a class="brand" href="#" aria-label="WeFlix home">We<span>Flix</span></a>
     <nav data-catalog-nav aria-label="Main navigation">
@@ -99,6 +106,7 @@
       <a data-view="anime" href="?view=anime&page=1">Anime</a>
       <a data-view="schedule" href="?view=schedule">Schedule</a>
       <a data-view="list" href="?view=list&page=1">My List</a>
+      <a data-view="friends" href="?view=friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
       <div class="profile-menu" id="profileMenu">
         <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
           <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret">▾</span>
@@ -167,6 +175,42 @@
         <div class="schedule-list" id="scheduleList" aria-live="polite"></div>
         <p class="schedule-footnote" id="scheduleFootnote"></p>
       </div>
+      <div class="social-view" id="friendsView" hidden>
+        <section class="social-card">
+          <p class="eyebrow">ADD A FRIEND</p>
+          <form class="add-friend-form" id="addFriendForm" autocomplete="off">
+            <input id="addFriendInput" type="text" maxlength="60" placeholder="Their WeFlix username" aria-label="Friend's username">
+            <button type="submit" class="social-btn is-primary">Send request</button>
+          </form>
+          <p class="add-friend-status" id="addFriendStatus"></p>
+        </section>
+        <section class="social-card" id="friendRequests" hidden>
+          <p class="eyebrow">FRIEND REQUESTS</p>
+          <div class="friend-requests" id="friendRequestsList"></div>
+        </section>
+        <section class="social-section">
+          <p class="eyebrow">YOUR FRIENDS</p>
+          <div class="friends-list" id="friendsList"></div>
+        </section>
+      </div>
+      <div class="social-view" id="oursView" hidden>
+        <div class="ours-head" id="oursHead"></div>
+        <p class="empty-state" id="oursEmpty" hidden></p>
+        <div id="oursBody">
+          <section class="social-section">
+            <div class="ours-section-head"><p class="eyebrow">PICKED FOR YOU TWO</p><small id="oursRecNote"></small></div>
+            <div class="poster-grid ours-grid" id="oursRecs"></div>
+          </section>
+          <section class="social-section" id="oursQueueSection">
+            <p class="eyebrow">UP NEXT TOGETHER</p>
+            <div class="poster-grid ours-grid" id="oursQueue"></div>
+          </section>
+          <section class="social-section" id="oursWatchedSection">
+            <p class="eyebrow">WATCHED TOGETHER</p>
+            <div class="poster-grid ours-grid" id="oursWatched"></div>
+          </section>
+        </div>
+      </div>
       <div class="poster-grid" id="posterGrid" aria-live="polite"></div>
       <div class="catalog-footer">
         <p class="catalog-status" id="catalogStatus" aria-live="polite"></p>
@@ -189,6 +233,10 @@
             <button class="button button-primary" id="infoPlay" type="button">▶ Play</button>
             <button class="icon-btn" id="infoListBtn" type="button" aria-label="Add to My List">+</button>
             <button class="icon-btn" id="infoLikeBtn" type="button" aria-label="Like this title">👍</button>
+            <span class="ours-menu-wrap">
+              <button class="icon-btn" id="infoOursBtn" type="button" aria-label="Add to Our List with a friend" hidden>👥</button>
+              <div class="ours-menu" id="infoOursMenu" hidden></div>
+            </span>
           </div>
         </div>
       </div>
@@ -299,7 +347,7 @@
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { initializeFirestore, doc, setDoc, getDoc, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -354,6 +402,23 @@
         }
       };
       // Per-account synced data: users/{username}/{watchlist|likes|progress}/{item}
+      // Friends + shared "Our List" (see script.js). Paths stay within users/{id}/{collection}/{doc}.
+      window.weflixSocial = {
+        setFriend(me, other, data){ return setDoc(doc(db,"users",me,"friends",other), data, {merge:true}); },
+        removeFriend(me, other){ return deleteDoc(doc(db,"users",me,"friends",other)); },
+        watchFriends(me, onChange){
+          return onSnapshot(collection(db,"users",me,"friends"), snap=>{
+            const out={}; snap.forEach(d=>{ out[d.id]=d.data(); }); onChange(out);
+          }, err=>{ console.warn("[weflix social] friends listen failed:", err && err.code); });
+        },
+        ourPut(pair, key, data){ return setDoc(doc(db,"users",pair,"ourlist",encodeURIComponent(key)), data, {merge:true}); },
+        ourRemove(pair, key){ return deleteDoc(doc(db,"users",pair,"ourlist",encodeURIComponent(key))); },
+        watchOurList(pair, onChange){
+          return onSnapshot(collection(db,"users",pair,"ourlist"), snap=>{
+            const out={}; snap.forEach(d=>{ out[d.id]=d.data(); }); onChange(out);
+          }, err=>{ console.warn("[weflix social] our list listen failed:", err && err.code); });
+        }
+      };
       window.weflixCloud = {
         put(username, map, key, data){
           return setDoc(doc(db,"users",username,map,encodeURIComponent(key)), data);
@@ -407,12 +472,12 @@
       window.weflixActivity=null;
       window.weflixWatchlist=null;
       window.weflixCloud=null;
-      window.weflixRooms=null;
+      window.weflixRooms=null; window.weflixSocial=null;
       window.weflixAuth=null;
     }
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216033518"></script>
+  <script src="script.js?v=20261216172536"></script>
 </body>
 </html>

@@ -832,8 +832,11 @@ const views={
   tv:{title:"TV Shows",type:"TV",source:"tmdb",apiType:"tv",eyebrow:"SERIES TO WATCH",note:"TMDB catalog"},
   anime:{title:"Anime",type:"Anime",source:"anilist",apiType:"anime",eyebrow:"ANIMATION & ADVENTURE",note:"AniList catalog"},
   list:{title:"My List",type:null,source:"list",apiType:null,eyebrow:"YOUR LIST",note:"Saved by you"},
-  schedule:{title:"Airing Schedule",type:"Anime",source:"schedule",apiType:null,eyebrow:"ANIME THIS WEEK",note:"Times shown in your local time"}
+  schedule:{title:"Airing Schedule",type:"Anime",source:"schedule",apiType:null,eyebrow:"ANIME THIS WEEK",note:"Times shown in your local time"},
+  friends:{title:"Friends",type:null,source:"friends",apiType:null,eyebrow:"WATCH WITH YOUR PEOPLE",note:"Friends, requests and your shared lists"},
+  ours:{title:"Our List",type:null,source:"ours",apiType:null,eyebrow:"YOUR SHARED LIST",note:"Shared with your friend · updates live"}
 };
+const SOCIAL_VIEW=["friends","ours"];
 const pageUrl=new URL(location.href);
 const viewKey=views[pageUrl.searchParams.get("view")]?pageUrl.searchParams.get("view"):"movies";
 const view=views[viewKey];
@@ -1074,7 +1077,7 @@ function waitForFirebase(){
     else window.addEventListener("weflix-session-ready",()=>resolve(window.weflixCloud||null),{once:true});
   });
 }
-function requestCloudSync(user){ setTimeout(()=>{ startCloudSync(user); },0); }
+function requestCloudSync(user){ setTimeout(()=>{ startCloudSync(user); startSocial(user); },0); }
 async function startCloudSync(user){
   if(!user||syncUser===user) return;
   stopCloudSync();
@@ -1127,6 +1130,7 @@ async function startCloudSync(user){
   });
 }
 function stopCloudSync(){
+  try{ stopSocial(); }catch{}
   syncStartToken++;
   flushPendingPushes();
   syncUnsubs.forEach(unsubscribe=>{ try{ unsubscribe(); }catch{} });
@@ -1652,6 +1656,7 @@ if(surpriseBtn) surpriseBtn.addEventListener("click",surpriseMe);
 function runCatalog(page,query=search.value.trim()){
   if(viewKey==="list") return loadWatchlistView(query);
   if(viewKey==="schedule"){ renderScheduleDays(); renderSchedule(); return; }
+  if(SOCIAL_VIEW.includes(viewKey)){ renderSocialViews(); return; }
   if(query) loadUnifiedSearch(query);
   else loadCatalog(page,query,{genre:currentGenreParam(),year:yearFilter.value,season:currentSeasonParam()});
 }
@@ -1783,6 +1788,7 @@ async function renderHomeRows(active){
     return row?[row]:[];
   },false);
   addSlot(()=>buildBecauseYouWatchedRows(view.type,2),recentlyWatchedIds(view.type).length>0);
+  addSlot(()=>buildPairHomeRow(view.type),false);
   addSlot(async()=>{
     const trendingRaw=view.source==="anilist"?await fetchAnimeRow({sort:["TRENDING_DESC"]}):await fetchTmdbRow("trending/"+view.apiType+"/week",{});
     const row=buildRow("Trending Now",trendingRaw.map(result=>toItem(result,view.type)));
@@ -2179,6 +2185,7 @@ function syncInfoButtons(item){
 async function openInfo(item){
   const version=++infoRequestVersion;
   infoItem=item;
+  if(typeof refreshInfoOursButton==="function"){ infoOursMenu.hidden=true; refreshInfoOursButton(); }
   infoTitle.textContent=item.title;
   infoBackdrop.style.backgroundImage=item.backdrop||item.image?"url('"+(item.backdrop||item.image)+"')":"none";
   infoTrailer.src="about:blank"; infoTrailer.hidden=true;
@@ -2235,6 +2242,7 @@ function closeInfo(){
   infoTrailer.src="about:blank"; infoTrailer.hidden=true;
   document.body.style.overflow="";
   infoItem=null;
+  if(infoOursMenu) infoOursMenu.hidden=true;
 }
 
 infoPlay.addEventListener("click",()=>{ if(infoItem){ const item=infoItem; closeInfo(); openPlayer(item); } });
@@ -2302,6 +2310,7 @@ function openPlayer(item,selection={}){
 function closePlayer(){
   if(!modal.classList.contains("open")) return;
   flushPendingPushes();
+  setTimeout(flushRatePrompts,400);
   if(room&&room.isHost) hostStepAway();
   else if(room) leaveRoom();
   hideUnavailable();
@@ -2371,12 +2380,12 @@ document.querySelectorAll("nav[data-catalog-nav] a").forEach(anchor=>{
 document.querySelector("#catalogTitle").textContent=view.title;
 document.querySelector("#catalogEyebrow").textContent=view.eyebrow;
 document.querySelector("#catalogNote").textContent=view.note;
-search.placeholder=viewKey==="list"?"Search your list...":viewKey==="schedule"?"Search this week's anime...":"Search "+view.title.toLowerCase()+"...";
+search.placeholder=viewKey==="list"?"Search your list...":viewKey==="schedule"?"Search this week's anime...":viewKey==="friends"?"Search your friends...":viewKey==="ours"?"Search your Our List...":"Search "+view.title.toLowerCase()+"...";
 search.value=searchQuery;
 document.title="WeFlix | "+view.title;
-document.querySelector(".catalog-filters").hidden=viewKey==="list"||viewKey==="schedule";
+document.querySelector(".catalog-filters").hidden=viewKey==="list"||viewKey==="schedule"||SOCIAL_VIEW.includes(viewKey);
 if(seasonFilterField) seasonFilterField.hidden=viewKey!=="anime";
-if(viewKey!=="list"&&viewKey!=="schedule") populateFilterOptions();
+if(viewKey!=="list"&&viewKey!=="schedule"&&!SOCIAL_VIEW.includes(viewKey)) populateFilterOptions();
 search.addEventListener("input",()=>{
   clearTimeout(searchTimer);
   searchTimer=setTimeout(()=>{
@@ -2421,6 +2430,7 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape")closePlayer(
 window.addEventListener("popstate",()=>location.reload());
 document.querySelector("#year").textContent=new Date().getFullYear();
 if(viewKey==="schedule") setTimeout(()=>loadScheduleView(),0);
+else if(SOCIAL_VIEW.includes(viewKey)){ /* drawn by the friends module */ }
 else if(viewKey==="list") loadWatchlistView(searchQuery);
 else if(searchQuery) loadUnifiedSearch(searchQuery);
 else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedYear,season:requestedSeason});
@@ -2955,7 +2965,7 @@ async function enterRoom(code,isHost){
   room.heartbeat=setInterval(()=>{
     if(room) rooms.setMember(room.code,room.user,{seen:Date.now(),leftAt:null}).catch(()=>{});
   },ROOM_HEARTBEAT);
-  room.ticker=setInterval(()=>{ guestTick(); renderRoomMembers(); updateRoomPill(); },1000);
+  room.ticker=setInterval(()=>{ guestTick(); renderRoomMembers(); updateRoomPill(); socialRoomTick(); },1000);
 }
 async function leaveRoom(){
   if(!room) return;
@@ -3117,6 +3127,7 @@ function publishPlayback(pos,paused,discontinuity){
 // called whenever this device starts a title or changes episode
 function roomAfterLocalNav(){
   updateRoomPill();
+  flushRatePrompts();
   if(!room||!activeItem||!window.weflixRooms) return;
   const key=roomKeyFor(activeItem,currentSelection());
   if(key===room.myKey) return;
@@ -3914,3 +3925,794 @@ document.querySelectorAll("[data-schedule-scope]").forEach(button=>button.addEve
   renderScheduleDays();
   renderSchedule();
 }));
+
+// =====================================================================
+// Friends, "Our List" and "Picked for you two"
+// ---------------------------------------------------------------------
+// Friends:   users/{me}/friends/{them}  {user, status: incoming|outgoing|friends, since}
+// Our List:  users/pair__{a}__{b}/ourlist/{titleKey}   (a/b = the two usernames, sorted)
+//            {key, item, features, addedBy, addedAt, watched, together, watchedAt, ratings:{user:like|dislike}}
+// Presence:  users/{me}/profile/main {lastSeen}
+// Recommendations are worked out here in the browser from the pair's Our List: every title you
+// watched/rated becomes a "seed" with a weight (both liked > one liked > watched > just added >
+// disliked), its genres build a taste profile, similar titles to the seeds are pulled from
+// TMDB/AniList, and every candidate is scored on how many liked seeds point to it, how well it
+// fits the taste profile and how well rated it is. More watching + rating = sharper picks.
+// =====================================================================
+const SOCIAL_ONLINE_WINDOW=150000;
+const SOCIAL_TOUCH_INTERVAL=60000;
+const TOGETHER_MOVIE_SECONDS=600;   // 10 min watched together → counts as watched together
+const TOGETHER_EPISODE_SECONDS=300; // 5 min of an episode
+const RATE_LIKE="like", RATE_DISLIKE="dislike";
+const social={
+  user:null,started:false,friends:{},profiles:{},lists:{},unsubs:[],pairUnsubs:{},profileUnsubs:{},
+  touchTimer:null,ready:false,readyWaiters:[],together:{},recorded:{},pendingRates:[],recCache:{},knownIncoming:null
+};
+const friendsBadge=document.querySelector("#friendsBadge");
+const socialToast=document.querySelector("#socialToast");
+
+function cleanUsername(value){
+  const name=String(value||"").trim().slice(0,60);
+  return /^[\w.\- ]+$/.test(name)?name:"";
+}
+function pairIdFor(a,b){ return "pair__"+[a,b].sort().join("__"); }
+function friendNames(){
+  return Object.values(social.friends).filter(entry=>entry.status==="friends").map(entry=>entry.user).sort((a,b)=>a.localeCompare(b));
+}
+function isFriend(name){ return Boolean(social.friends[name]&&social.friends[name].status==="friends"); }
+function friendOnline(name){
+  const profile=social.profiles[name];
+  return Boolean(profile&&profile.lastSeen&&Date.now()-profile.lastSeen<SOCIAL_ONLINE_WINDOW);
+}
+function friendPresenceText(name){
+  const profile=social.profiles[name];
+  if(friendOnline(name)) return "Online now";
+  if(!profile||!profile.lastSeen) return "Not seen yet";
+  const mins=Math.round((Date.now()-profile.lastSeen)/60000);
+  if(mins<60) return "Seen "+mins+"m ago";
+  const hours=Math.round(mins/60);
+  if(hours<48) return "Seen "+hours+"h ago";
+  return "Seen "+Math.round(hours/24)+"d ago";
+}
+function ourListFor(friend){ return social.lists[pairIdFor(social.user,friend)]||{}; }
+function whenSocialReady(){
+  return new Promise(resolve=>{
+    if(social.ready) return resolve(true);
+    social.readyWaiters.push(resolve);
+    setTimeout(()=>resolve(social.ready),4000);
+  });
+}
+
+// ---- start / stop ----
+async function startSocial(user){
+  if(!user||social.user===user&&social.started) return;
+  stopSocial();
+  social.user=user;
+  social.started=true;
+  await waitForFirebase();
+  if(social.user!==user||!window.weflixSocial) return;
+  touchPresence();
+  social.touchTimer=setInterval(()=>{ if(document.visibilityState==="visible") touchPresence(); },SOCIAL_TOUCH_INTERVAL);
+  social.unsubs.push(window.weflixSocial.watchFriends(user,onFriendsChanged));
+}
+function stopSocial(){
+  social.unsubs.forEach(stop=>{ try{ stop(); }catch{} });
+  Object.values(social.pairUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
+  Object.values(social.profileUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
+  clearInterval(social.touchTimer);
+  Object.assign(social,{user:null,started:false,friends:{},profiles:{},lists:{},unsubs:[],pairUnsubs:{},profileUnsubs:{},touchTimer:null,ready:false,together:{},recorded:{},pendingRates:[],recCache:{},knownIncoming:null});
+  updateFriendsBadge();
+}
+function touchPresence(){
+  if(social.user&&window.weflixCloud) window.weflixCloud.setProfile(social.user,{name:social.user,lastSeen:Date.now()}).catch(()=>{});
+}
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") touchPresence(); });
+
+function onFriendsChanged(raw){
+  const next={};
+  Object.entries(raw||{}).forEach(([id,data])=>{
+    const name=cleanUsername(data&&data.user||id);
+    const statusValue=data&&data.status;
+    if(!name||name===social.user||!["incoming","outgoing","friends"].includes(statusValue)) return;
+    next[name]={user:name,status:statusValue,since:Number(data.since)||0};
+  });
+  // someone new sent a request while you're here → let you know
+  const incoming=Object.values(next).filter(entry=>entry.status==="incoming").map(entry=>entry.user);
+  if(social.knownIncoming){
+    const fresh=incoming.filter(name=>!social.knownIncoming.includes(name));
+    if(fresh.length) showSocialToast("👋 Friend request","“"+fresh[0]+"” wants to be friends"+(fresh.length>1?" (+"+(fresh.length-1)+" more)":"")+".",[{label:"View",primary:true,run:()=>{ location.href="?view=friends"; }},{label:"Later"}]);
+  }
+  social.knownIncoming=incoming;
+  // someone accepted your request
+  Object.values(next).forEach(entry=>{
+    const before=social.friends[entry.user];
+    if(before&&before.status==="outgoing"&&entry.status==="friends") showSocialToast("🎉 New friend",entry.user+" accepted your friend request.",[{label:"Open Our List",primary:true,run:()=>{ location.href="?view=ours&with="+encodeURIComponent(entry.user); }},{label:"OK"}]);
+  });
+  social.friends=next;
+  // listen to each friend's profile (avatar + online) and each shared list
+  const wanted=new Set(Object.keys(next));
+  Object.keys(social.profileUnsubs).forEach(name=>{ if(!wanted.has(name)){ try{ social.profileUnsubs[name](); }catch{} delete social.profileUnsubs[name]; } });
+  wanted.forEach(name=>{
+    if(social.profileUnsubs[name]||!window.weflixCloud) return;
+    social.profileUnsubs[name]=window.weflixCloud.watchProfile(name,data=>{
+      social.profiles[name]={avatar:data&&data.avatar||null,lastSeen:Number(data&&data.lastSeen)||0};
+      renderSocialViews();
+    });
+  });
+  const pairs=new Set(friendNames().map(name=>pairIdFor(social.user,name)));
+  Object.keys(social.pairUnsubs).forEach(pair=>{ if(!pairs.has(pair)){ try{ social.pairUnsubs[pair](); }catch{} delete social.pairUnsubs[pair]; delete social.lists[pair]; } });
+  pairs.forEach(pair=>{
+    if(social.pairUnsubs[pair]) return;
+    social.pairUnsubs[pair]=window.weflixSocial.watchOurList(pair,items=>{
+      social.lists[pair]=sanitizeOurList(items);
+      renderSocialViews();
+      refreshInfoOursButton();
+    });
+  });
+  if(!social.ready){ social.ready=true; social.readyWaiters.splice(0).forEach(resolve=>resolve(true)); }
+  updateFriendsBadge();
+  renderSocialViews();
+  refreshInfoOursButton();
+}
+function sanitizeOurList(raw){
+  const out={};
+  Object.values(raw||{}).forEach(entry=>{
+    if(!entry||typeof entry!=="object") return;
+    const item=sanitizeRoomItem(entry.item);
+    if(!item) return;
+    const key=watchlistKey(item);
+    const ratings={};
+    Object.entries(entry.ratings||{}).forEach(([name,value])=>{ const clean=cleanUsername(name); if(clean&&(value===RATE_LIKE||value===RATE_DISLIKE)) ratings[clean]=value; });
+    out[key]={
+      key,item,
+      features:Array.isArray(entry.features)?entry.features.filter(feature=>typeof feature==="string").slice(0,30).map(feature=>feature.slice(0,40)):[],
+      addedBy:cleanUsername(entry.addedBy),addedAt:Number(entry.addedAt)||0,
+      watched:entry.watched===true,together:entry.together===true,watchedAt:Number(entry.watchedAt)||0,
+      lastEpisode:String(entry.lastEpisode||"").slice(0,40),
+      ratings
+    };
+  });
+  return out;
+}
+function updateFriendsBadge(){
+  if(!friendsBadge) return;
+  const count=Object.values(social.friends).filter(entry=>entry.status==="incoming").length;
+  friendsBadge.hidden=!count;
+  friendsBadge.textContent=count?String(count):"";
+}
+
+// ---- friend actions ----
+async function sendFriendRequest(rawName){
+  const me=social.user;
+  const statusEl=document.querySelector("#addFriendStatus");
+  const say=(text,isError)=>{ statusEl.textContent=text; statusEl.classList.toggle("is-error",Boolean(isError)); };
+  const typed=String(rawName||"").trim();
+  if(!me){ say("Log in first.",true); return; }
+  if(!typed){ say("Type their WeFlix username.",true); return; }
+  say("Looking them up…");
+  let accounts={};
+  try{ accounts=await window.weflixAuth.getPasswordOverrides(); }catch{ say("Couldn't reach the server — try again in a moment.",true); return; }
+  const name=findCanonicalUsername(typed,accounts);
+  if(!name){ say("There's no WeFlix account called “"+typed.slice(0,40)+"”.",true); return; }
+  if(name===me){ say("That's you 🙂",true); return; }
+  const existing=social.friends[name];
+  if(existing&&existing.status==="friends"){ say("You're already friends with "+name+".",false); return; }
+  if(existing&&existing.status==="outgoing"){ say("Request already sent — waiting for "+name+" to accept.",false); return; }
+  if(existing&&existing.status==="incoming"){ await acceptFriend(name); say("You and "+name+" are now friends!",false); return; }
+  const now=Date.now();
+  try{
+    await Promise.all([
+      window.weflixSocial.setFriend(me,name,{user:name,status:"outgoing",since:now}),
+      window.weflixSocial.setFriend(name,me,{user:me,status:"incoming",since:now})
+    ]);
+    say("Request sent to "+name+". They'll see it on their Friends page.",false);
+    document.querySelector("#addFriendInput").value="";
+  }catch{ say("Couldn't send the request — check your connection.",true); }
+}
+function findCanonicalUsername(input,accounts){
+  const target=input.toLowerCase();
+  return Object.keys(accounts||{}).find(key=>key.toLowerCase()===target)||null;
+}
+async function acceptFriend(name){
+  const me=social.user, now=Date.now();
+  await Promise.all([
+    window.weflixSocial.setFriend(me,name,{user:name,status:"friends",since:now}),
+    window.weflixSocial.setFriend(name,me,{user:me,status:"friends",since:now})
+  ]).catch(()=>{});
+}
+async function removeFriend(name){
+  const me=social.user;
+  await Promise.all([window.weflixSocial.removeFriend(me,name),window.weflixSocial.removeFriend(name,me)]).catch(()=>{});
+}
+
+// ---- Our List actions ----
+// genres (+ anime tags) for a title, normalised so TMDB and AniList speak the same language
+const TMDB_GENRE_NAMES={28:"Action",12:"Adventure",16:"Animation",35:"Comedy",80:"Crime",99:"Documentary",18:"Drama",10751:"Family",14:"Fantasy",36:"History",27:"Horror",10402:"Music",9648:"Mystery",10749:"Romance",878:"Science Fiction",10770:"TV Movie",53:"Thriller",10752:"War",37:"Western",10759:"Action & Adventure",10762:"Kids",10763:"News",10764:"Reality",10765:"Sci-Fi & Fantasy",10766:"Soap",10767:"Talk",10768:"War & Politics"};
+const GENRE_ALIASES={"science fiction":["Sci-Fi"],"sci-fi & fantasy":["Sci-Fi","Fantasy"],"action & adventure":["Action","Adventure"],"war & politics":["War"],"kids":["Family"],"tv movie":[],"news":[],"talk":[],"soap":["Drama"]};
+function normalizeGenres(names){
+  const out=new Set();
+  (names||[]).forEach(name=>{
+    const raw=String(name||"").trim();
+    if(!raw) return;
+    const alias=GENRE_ALIASES[raw.toLowerCase()];
+    (alias||[raw]).forEach(value=>out.add(value));
+  });
+  return [...out];
+}
+// TMDB genre ids for a normalised genre, per type, for "discover" searches
+const GENRE_TO_TMDB={
+  movie:{Action:28,Adventure:12,Animation:16,Comedy:35,Crime:80,Documentary:99,Drama:18,Family:10751,Fantasy:14,History:36,Horror:27,Music:10402,Mystery:9648,Romance:10749,"Sci-Fi":878,Thriller:53,War:10752,Western:37},
+  tv:{Action:10759,Adventure:10759,Animation:16,Comedy:35,Crime:80,Documentary:99,Drama:18,Family:10751,Fantasy:10765,Mystery:9648,"Sci-Fi":10765,War:10768,Western:37}
+};
+const ANILIST_GENRES=new Set(["Action","Adventure","Comedy","Drama","Ecchi","Fantasy","Horror","Mahou Shoujo","Mecha","Music","Mystery","Psychological","Romance","Sci-Fi","Slice of Life","Sports","Supernatural","Thriller"]);
+async function featuresFor(item){
+  try{
+    const details=await fetchInfoDetails(item);
+    const genres=normalizeGenres(details.genres);
+    const tags=(details.tags||[]).slice(0,5).map(tag=>"tag:"+tag);
+    return [...genres,...tags,"type:"+item.type];
+  }catch{ return ["type:"+item.type]; }
+}
+async function ourListAdd(friend,item,extra={}){
+  const pair=pairIdFor(social.user,friend);
+  const clean=sanitizeRoomItem(cleanRoomItem(item));
+  if(!clean) return;
+  const key=watchlistKey(clean);
+  const existing=(social.lists[pair]||{})[key];
+  const data={key,item:clean,updatedAt:Date.now(),...extra};
+  if(!existing){ data.addedBy=social.user; data.addedAt=Date.now(); data.features=await featuresFor(clean); }
+  else if(!existing.features||!existing.features.length) data.features=await featuresFor(clean);
+  await window.weflixSocial.ourPut(pair,key,data).catch(()=>{});
+}
+async function ourListRemove(friend,key){
+  await window.weflixSocial.ourRemove(pairIdFor(social.user,friend),key).catch(()=>{});
+}
+async function ourListSetWatched(friend,item,watched,together){
+  const extra={watched:Boolean(watched),watchedAt:watched?Date.now():0};
+  if(together!==undefined) extra.together=Boolean(together);
+  await ourListAdd(friend,item,extra);
+}
+async function ourListRate(friend,item,rating){
+  const value=rating===RATE_LIKE||rating===RATE_DISLIKE?rating:null;
+  await ourListAdd(friend,item,{watched:true,watchedAt:Date.now(),ratings:{[social.user]:value}});
+}
+
+// ---- Watching together counts automatically ----
+// Called every second from the watch-together room. Time only counts while you and a friend are
+// both playing the same title. Past the threshold it's saved to your Our List as watched
+// together, and you're asked for a 👍/👎 when you move on.
+function socialRoomTick(){
+  if(!room||!social.user||!activeItem||!room.myState||room.myState.paused) return;
+  const myKey=roomKeyFor(activeItem,currentSelection());
+  const showKey=watchlistKey(activeItem);
+  Object.values(room.members||{}).forEach(member=>{
+    const name=cleanUsername(member&&member.user);
+    if(!name||name===social.user||!isFriend(name)||!memberOnline(member)) return;
+    if(member.key!==myKey||member.paused) return;
+    const id=pairIdFor(social.user,name)+"|"+showKey;
+    social.together[id]=(social.together[id]||0)+1;
+    const needed=activeItem.type==="Movie"?TOGETHER_MOVIE_SECONDS:TOGETHER_EPISODE_SECONDS;
+    if(social.together[id]>=needed&&!social.recorded[id]){
+      social.recorded[id]=true;
+      const sel=currentSelection();
+      const episodeLabel=activeItem.type==="TV"?"S"+(sel.seasonNumber||1)+" E"+(sel.episodeNumber||1):activeItem.type==="Anime"?"Episode "+(sel.episodeNumber||1):"";
+      ourListAdd(name,activeItem,{watched:true,together:true,watchedAt:Date.now(),lastEpisode:episodeLabel});
+      if(!social.pendingRates.some(entry=>entry.id===id)) social.pendingRates.push({id,friend:name,item:cleanRoomItem(activeItem)});
+    }
+  });
+}
+// ask for ratings when you move on from what you watched together
+function flushRatePrompts(){
+  if(!social.pendingRates.length) return;
+  const next=social.pendingRates.shift();
+  const entry=ourListFor(next.friend)[watchlistKey(next.item)];
+  if(entry&&entry.ratings[social.user]){ flushRatePrompts(); return; }
+  const verb=next.item.type==="Movie"?"How was":"How's";
+  showSocialToast("🍿 You watched this with "+next.friend,verb+" “"+next.item.title+"”"+(next.item.type==="Movie"?"?":" so far?"),[
+    {label:"👍 Liked it",primary:true,run:()=>{ ourListRate(next.friend,next.item,RATE_LIKE); setTimeout(flushRatePrompts,600); }},
+    {label:"👎 Not for me",run:()=>{ ourListRate(next.friend,next.item,RATE_DISLIKE); setTimeout(flushRatePrompts,600); }},
+    {label:"Later",run:()=>setTimeout(flushRatePrompts,600)}
+  ],true);
+}
+
+// ---- small toast for requests and rating prompts ----
+function showSocialToast(title,text,actions,sticky){
+  if(!socialToast) return;
+  socialToast.querySelector(".social-toast-title").textContent=title;
+  socialToast.querySelector(".social-toast-text").textContent=text;
+  const actionsEl=socialToast.querySelector(".social-toast-actions");
+  actionsEl.replaceChildren(...(actions||[]).map(action=>{
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="social-toast-btn"+(action.primary?" is-primary":"");
+    button.textContent=action.label;
+    button.addEventListener("click",()=>{ hideSocialToast(); if(action.run) action.run(); });
+    return button;
+  }));
+  socialToast.hidden=false;
+  clearTimeout(showSocialToast.timer);
+  if(!sticky) showSocialToast.timer=setTimeout(hideSocialToast,15000);
+}
+function hideSocialToast(){ if(socialToast) socialToast.hidden=true; }
+
+// =====================================================================
+// The recommender
+// =====================================================================
+function seedWeight(entry,now){
+  const ratings=Object.values(entry.ratings||{});
+  const likes=ratings.filter(value=>value===RATE_LIKE).length;
+  const dislikes=ratings.filter(value=>value===RATE_DISLIKE).length;
+  let weight=likes*1.0-dislikes*1.3;
+  if(likes>=2) weight+=0.6;                       // you both loved it
+  if(!ratings.length) weight+=entry.watched?0.5:0.25; // watched but not rated / just added
+  else if(entry.watched&&likes&&!dislikes) weight+=0.2;
+  if(entry.together) weight+=0.15;
+  const age=(now-(entry.watchedAt||entry.addedAt||now))/86400000;
+  return weight*(1+0.3*Math.exp(-age/30));          // recent picks count a little more
+}
+function tasteProfile(seeds){
+  const profile={};
+  const typeShare={};
+  seeds.forEach(({entry,weight})=>{
+    const features=(entry.features||[]).filter(feature=>!feature.startsWith("type:"));
+    const scale=weight/Math.sqrt(Math.max(1,features.length));
+    features.forEach(feature=>{ profile[feature]=(profile[feature]||0)+scale*(feature.startsWith("tag:")?0.7:1); });
+    if(weight>0) typeShare[entry.item.type]=(typeShare[entry.item.type]||0)+weight;
+  });
+  const max=Math.max(0.0001,...Object.values(profile).map(Math.abs));
+  Object.keys(profile).forEach(feature=>{ profile[feature]/=max; });
+  const totalType=Object.values(typeShare).reduce((a,b)=>a+b,0)||1;
+  Object.keys(typeShare).forEach(type=>{ typeShare[type]/=totalType; });
+  return {profile,typeShare};
+}
+// similar titles to one seed, with the details needed for scoring
+async function similarTo(item){
+  if(item.type==="Anime"){
+    const payload=await anilistFetch(`query($id:Int){Media(id:$id,type:ANIME){recommendations(sort:[RATING_DESC],perPage:20){nodes{mediaRecommendation{id title{english romaji} coverImage{large} bannerImage startDate{year} genres episodes averageScore isAdult status}}}}}`,{id:Number(item.anilistId)});
+    const nodes=((((payload.data||{}).Media||{}).recommendations||{}).nodes)||[];
+    return nodes.map(node=>node&&node.mediaRecommendation).filter(media=>media&&!media.isAdult&&media.status!=="NOT_YET_RELEASED").map(anilistCandidate).filter(Boolean);
+  }
+  const apiType=item.type==="Movie"?"movie":"tv";
+  const payload=await tmdbFetch(apiType+"/"+item.tmdbId+"/recommendations");
+  return (payload.results||[]).map(result=>tmdbCandidate(result,item.type)).filter(Boolean);
+}
+function tmdbCandidate(result,type){
+  const title=result&&(result.title||result.name);
+  if(!title||!Number.isInteger(result.id)||result.adult) return null;
+  const mapped=mapTmdbResults([result])[0];
+  if(!mapped) return null;
+  const item=toItem(mapped,type);
+  return {
+    item,key:watchlistKey(item),
+    features:normalizeGenres((result.genre_ids||[]).map(id=>TMDB_GENRE_NAMES[id]).filter(Boolean)),
+    quality:(result.vote_count||0)>=50?(result.vote_average||0)/10:0.55,
+    popularity:Math.min(1,Math.log10(1+(result.popularity||0))/3)
+  };
+}
+function anilistCandidate(media){
+  const mapped=mapAnilistResults([media])[0];
+  if(!mapped) return null;
+  const item=toItem(mapped,"Anime");
+  return {
+    item,key:watchlistKey(item),
+    features:normalizeGenres(media.genres||[]),
+    quality:media.averageScore?media.averageScore/100:0.55,
+    popularity:0.5
+  };
+}
+// broader searches built from your favourite genres, so even scattered picks give good results
+async function discoverByTaste(profile,typeShare){
+  const top=Object.entries(profile).filter(([feature,value])=>value>0.2&&!feature.startsWith("tag:")).sort((a,b)=>b[1]-a[1]).map(([feature])=>feature).slice(0,3);
+  if(!top.length) return [];
+  const jobs=[];
+  const combos=[top.slice(0,2),[top[0]],top[2]?[top[2]]:null].filter(Boolean);
+  Object.keys(typeShare).forEach(type=>{
+    combos.forEach(combo=>{
+      if(type==="Anime"){
+        const genres=combo.filter(name=>ANILIST_GENRES.has(name));
+        if(!genres.length) return;
+        jobs.push(anilistFetch(`query($genres:[String]){Page(page:1,perPage:25){media(type:ANIME,genre_in:$genres,sort:[POPULARITY_DESC],isAdult:false,status_not:NOT_YET_RELEASED){id title{english romaji} coverImage{large} bannerImage startDate{year} genres episodes averageScore isAdult status}}}`,{genres})
+          .then(payload=>(((payload.data||{}).Page||{}).media||[]).map(anilistCandidate).filter(Boolean)).catch(()=>[]));
+      }else{
+        const apiType=type==="Movie"?"movie":"tv";
+        const ids=[...new Set(combo.map(name=>GENRE_TO_TMDB[apiType][name]).filter(Boolean))];
+        if(!ids.length) return;
+        jobs.push(tmdbFetch("discover/"+apiType,{with_genres:ids.join(","),sort_by:"popularity.desc","vote_count.gte":"300"})
+          .then(payload=>(payload.results||[]).map(result=>tmdbCandidate(result,type)).filter(Boolean)).catch(()=>[]));
+      }
+    });
+  });
+  return (await Promise.all(jobs)).flat();
+}
+function ratingFrom(entry,user){ return entry&&entry.ratings?entry.ratings[user]:null; }
+async function recommendForPair(friend,options={}){
+  const list=Object.values(ourListFor(friend));
+  const signature=JSON.stringify(list.map(entry=>[entry.key,entry.watched,entry.ratings]).sort())+"|"+(options.type||"");
+  const pair=pairIdFor(social.user,friend);
+  if(social.recCache[pair]&&social.recCache[pair].signature===signature) return social.recCache[pair].promise;
+  const promise=(async()=>{
+    const now=Date.now();
+    const seeds=list.map(entry=>({entry,weight:seedWeight(entry,now)}));
+    if(!seeds.length) return {picks:[],basedOn:0};
+    const {profile,typeShare}=tasteProfile(seeds);
+    const inList=new Set(list.map(entry=>entry.key));
+    const pool=new Map();
+    const touch=candidate=>{
+      if(inList.has(candidate.key)) return null;
+      if(!pool.has(candidate.key)) pool.set(candidate.key,{...candidate,collab:0,sources:[]});
+      return pool.get(candidate.key);
+    };
+    const positive=seeds.filter(seed=>seed.weight>0.3).sort((a,b)=>b.weight-a.weight).slice(0,8);
+    const negative=seeds.filter(seed=>seed.weight<-0.5).sort((a,b)=>a.weight-b.weight).slice(0,4);
+    const [posResults,negResults,explore]=await Promise.all([
+      Promise.all(positive.map(seed=>similarTo(seed.entry.item).catch(()=>[]))),
+      Promise.all(negative.map(seed=>similarTo(seed.entry.item).catch(()=>[]))),
+      discoverByTaste(profile,typeShare).catch(()=>[])
+    ]);
+    posResults.forEach((results,index)=>{
+      const seed=positive[index];
+      results.forEach((candidate,rank)=>{
+        const slot=touch(candidate); if(!slot) return;
+        const contribution=seed.weight/(1+rank*0.1);
+        slot.collab+=contribution;
+        slot.sources.push({entry:seed.entry,contribution});
+      });
+    });
+    negResults.forEach((results,index)=>{
+      const seed=negative[index];
+      results.forEach((candidate,rank)=>{ const slot=pool.get(candidate.key); if(slot) slot.collab+=seed.weight*0.6/(1+rank*0.1); });
+    });
+    explore.forEach(candidate=>touch(candidate));
+    const maxCollab=Math.max(0.0001,...[...pool.values()].map(candidate=>candidate.collab));
+    const scored=[...pool.values()].map(candidate=>{
+      const features=candidate.features||[];
+      const fit=features.reduce((sum,feature)=>sum+(profile[feature]||0),0)/Math.sqrt(Math.max(1,features.length));
+      const typeFit=typeShare[candidate.item.type]||0;
+      const seenAlone=Object.keys(progress).some(progressKey=>progressKey.startsWith(candidate.key+":"));
+      const score=(candidate.collab/maxCollab)*1.0+fit*1.2+candidate.quality*0.35+candidate.popularity*0.1+typeFit*0.3-(seenAlone?0.3:0);
+      return {...candidate,score,fit};
+    }).filter(candidate=>!options.type||candidate.item.type===options.type);
+    // pick the best while keeping some variety (no wall of near-identical titles)
+    scored.sort((a,b)=>b.score-a.score);
+    const picks=[];
+    const genreCount={};
+    while(picks.length<24&&scored.length){
+      let bestIndex=0,bestValue=-Infinity;
+      for(let index=0;index<Math.min(scored.length,40);index++){
+        const candidate=scored[index];
+        const lead=(candidate.features||[])[0];
+        const crowd=lead?(genreCount[lead]||0):0;
+        const value=candidate.score-Math.max(0,crowd-2)*0.12;
+        if(value>bestValue){ bestValue=value; bestIndex=index; }
+      }
+      const chosen=scored.splice(bestIndex,1)[0];
+      const lead=(chosen.features||[])[0];
+      if(lead) genreCount[lead]=(genreCount[lead]||0)+1;
+      chosen.reason=reasonFor(chosen,friend,profile);
+      picks.push(chosen);
+    }
+    return {picks,basedOn:list.length};
+  })();
+  social.recCache[pair]={signature,promise};
+  promise.catch(()=>{ delete social.recCache[pair]; });
+  return promise;
+}
+function reasonFor(candidate,friend,profile){
+  const top=(candidate.sources||[]).sort((a,b)=>b.contribution-a.contribution)[0];
+  if(top){
+    const mine=ratingFrom(top.entry,social.user)===RATE_LIKE;
+    const theirs=ratingFrom(top.entry,friend)===RATE_LIKE;
+    const title=top.entry.item.title;
+    if(mine&&theirs) return "You both liked "+title;
+    if(mine) return "You liked "+title;
+    if(theirs) return friend+" liked "+title;
+    return "Like "+title;
+  }
+  const matched=(candidate.features||[]).filter(feature=>(profile[feature]||0)>0.25).slice(0,2);
+  return matched.length?"Your mix: "+matched.join(" + "):"Popular pick";
+}
+
+// =====================================================================
+// Pages: Friends (?view=friends) and Our List (?view=ours&with=name)
+// =====================================================================
+const friendsView=document.querySelector("#friendsView");
+const oursView=document.querySelector("#oursView");
+const oursFriend=viewKey==="ours"?cleanUsername(pageUrl.searchParams.get("with")):"";
+let socialRenderTimer=null;
+let oursRecVersion=0;
+function renderSocialViews(){
+  clearTimeout(socialRenderTimer);
+  socialRenderTimer=setTimeout(()=>{
+    if(viewKey==="friends") renderFriendsPage();
+    if(viewKey==="ours") renderOursPage();
+  },60);
+}
+function enterSocialView(){
+  document.querySelector("#catalogPage").classList.add("is-social");
+  grid.hidden=true;
+  pagination.hidden=true;
+  renderHomeRows(false);
+  if(viewKey==="friends"){
+    friendsView.hidden=false;
+    document.querySelector("#heroSection").classList.add("is-compact");
+    renderHero(null);
+    heroEyebrow.textContent="FRIENDS";
+    heroTitle.textContent="Watch with your people";
+    heroMeta.textContent="Add friends, build an Our List together, and get picks for the two of you.";
+  }else{
+    oursView.hidden=false;
+    renderHero(null);
+    heroEyebrow.textContent="OUR LIST";
+    heroTitle.textContent=oursFriend?"You & "+oursFriend:"Our List";
+    heroMeta.textContent="Finding picks for the two of you…";
+    document.querySelector("#heroSection").classList.add("is-compact");
+    document.querySelector("#catalogTitle").textContent=oursFriend?"You & "+oursFriend:"Our List";
+    document.title="WeFlix | You & "+(oursFriend||"friend");
+  }
+  if(!loggedInUser()) return;
+  status.textContent="Loading…";
+  whenSocialReady().then(()=>{ status.textContent=""; renderSocialViews(); });
+}
+function makeFriendAvatar(name,size){
+  const holder=document.createElement("span");
+  holder.classList.add(size||"avatar-md");
+  const profile=social.profiles[name];
+  renderAvatarInto(holder,profile&&profile.avatar,name);
+  if(friendOnline(name)) holder.classList.add("is-online");
+  return holder;
+}
+function socialButton(label,className,handler){
+  const button=document.createElement("button");
+  button.type="button";
+  button.className="social-btn"+(className?" "+className:"");
+  button.textContent=label;
+  button.addEventListener("click",event=>{ event.stopPropagation(); handler(button); });
+  return button;
+}
+function confirmButton(label,confirmLabel,handler){
+  return socialButton(label,"is-ghost",button=>{
+    if(button.dataset.confirm!=="1"){
+      button.dataset.confirm="1"; button.textContent=confirmLabel; button.classList.add("is-danger");
+      setTimeout(()=>{ button.dataset.confirm=""; button.textContent=label; button.classList.remove("is-danger"); },3000);
+      return;
+    }
+    handler(button);
+  });
+}
+function renderFriendsPage(){
+  if(!friendsView||viewKey!=="friends") return;
+  const query=search.value.trim().toLowerCase();
+  const requestsEl=document.querySelector("#friendRequests");
+  const requestsList=document.querySelector("#friendRequestsList");
+  const listEl=document.querySelector("#friendsList");
+  const all=Object.values(social.friends);
+  const pending=all.filter(entry=>entry.status!=="friends").sort((a,b)=>(a.status==="incoming"?-1:1)-(b.status==="incoming"?-1:1)||b.since-a.since);
+  requestsEl.hidden=!pending.length;
+  requestsList.replaceChildren(...pending.map(entry=>{
+    const row=document.createElement("div");
+    row.className="friend-request";
+    const text=document.createElement("div");
+    text.className="friend-text";
+    const name=document.createElement("strong"); name.textContent=entry.user;
+    const sub=document.createElement("small"); sub.textContent=entry.status==="incoming"?"wants to be friends":"request sent — waiting for them";
+    text.append(name,sub);
+    const actions=document.createElement("div"); actions.className="friend-actions";
+    if(entry.status==="incoming"){
+      actions.append(
+        socialButton("Accept","is-primary",()=>acceptFriend(entry.user)),
+        socialButton("Decline","is-ghost",()=>removeFriend(entry.user))
+      );
+    }else actions.append(socialButton("Cancel","is-ghost",()=>removeFriend(entry.user)));
+    row.append(makeFriendAvatar(entry.user,"avatar-sm"),text,actions);
+    return row;
+  }));
+  const friends=friendNames().filter(name=>!query||name.toLowerCase().includes(query))
+    .sort((a,b)=>Number(friendOnline(b))-Number(friendOnline(a))||a.localeCompare(b));
+  if(!friends.length){
+    const empty=document.createElement("p");
+    empty.className="empty-state";
+    empty.textContent=query?"No friends match that.":"No friends yet — add someone by their WeFlix username above.";
+    listEl.replaceChildren(empty);
+    return;
+  }
+  listEl.replaceChildren(...friends.map(name=>{
+    const entries=Object.values(ourListFor(name));
+    const watched=entries.filter(entry=>entry.watched).length;
+    const queued=entries.length-watched;
+    const card=document.createElement("article");
+    card.className="friend-card";
+    card.addEventListener("click",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); });
+    const text=document.createElement("div"); text.className="friend-text";
+    const title=document.createElement("strong"); title.textContent=name;
+    const presence=document.createElement("small"); presence.className=friendOnline(name)?"is-online":""; presence.textContent=friendPresenceText(name);
+    const stats=document.createElement("small"); stats.textContent=watched+" watched together · "+queued+" to watch";
+    text.append(title,presence,stats);
+    const actions=document.createElement("div"); actions.className="friend-actions";
+    actions.append(
+      socialButton("Our List","is-primary",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); }),
+      confirmButton("Remove","Remove friend?",()=>removeFriend(name))
+    );
+    card.append(makeFriendAvatar(name,"avatar-lg"),text,actions);
+    return card;
+  }));
+}
+
+function oursCard(entry,friend,mode){
+  const card=makeCard(entry.item,true);
+  const foot=document.createElement("div");
+  foot.className="ours-card-foot";
+  if(mode==="queue"){
+    const who=document.createElement("small");
+    who.textContent="Added by "+(entry.addedBy===social.user?"you":entry.addedBy||friend);
+    const actions=document.createElement("div"); actions.className="ours-card-actions";
+    actions.append(
+      socialButton("✓ Watched","",()=>ourListSetWatched(friend,entry.item,true)),
+      socialButton("✕","is-ghost",()=>ourListRemove(friend,entry.key))
+    );
+    actions.lastChild.title="Remove from Our List";
+    foot.append(who,actions);
+  }else{
+    const mine=ratingFrom(entry,social.user);
+    const theirs=ratingFrom(entry,friend);
+    const rateRow=document.createElement("div"); rateRow.className="ours-rate";
+    const like=socialButton("👍","ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(friend,entry.item,mine===RATE_LIKE?null:RATE_LIKE));
+    const dislike=socialButton("👎","ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(friend,entry.item,mine===RATE_DISLIKE?null:RATE_DISLIKE));
+    like.title="I liked it"; dislike.title="Not for me";
+    const theirsEl=document.createElement("small");
+    theirsEl.className="ours-theirs";
+    theirsEl.textContent=friend+": "+(theirs===RATE_LIKE?"👍":theirs===RATE_DISLIKE?"👎":"not rated");
+    rateRow.append(like,dislike,theirsEl);
+    const meta=document.createElement("small");
+    meta.textContent=(entry.together?"Watched together":"Watched")+(entry.lastEpisode?" · "+entry.lastEpisode:"");
+    foot.append(rateRow,meta);
+  }
+  card.append(foot);
+  return card;
+}
+async function renderOursPage(){
+  if(!oursView||viewKey!=="ours") return;
+  const friend=oursFriend;
+  const head=document.querySelector("#oursHead");
+  if(!friend||!isFriend(friend)){
+    head.replaceChildren();
+    document.querySelector("#oursBody").hidden=true;
+    const empty=document.querySelector("#oursEmpty");
+    empty.hidden=false;
+    empty.textContent=friend&&social.ready?"You're not friends with “"+friend+"” yet — add them on the Friends page first.":"Pick a friend on the Friends page to open your Our List.";
+    return;
+  }
+  document.querySelector("#oursEmpty").hidden=true;
+  document.querySelector("#oursBody").hidden=false;
+  const query=search.value.trim().toLowerCase();
+  const entries=Object.values(ourListFor(friend)).filter(entry=>!query||entry.item.title.toLowerCase().includes(query));
+  const queue=entries.filter(entry=>!entry.watched).sort((a,b)=>b.addedAt-a.addedAt);
+  const watched=entries.filter(entry=>entry.watched).sort((a,b)=>b.watchedAt-a.watchedAt);
+  // header
+  const pairEl=document.createElement("div"); pairEl.className="ours-pair";
+  const meAvatar=document.createElement("span"); meAvatar.classList.add("avatar-lg"); renderAvatarInto(meAvatar,avatarFor(social.user),social.user);
+  pairEl.append(meAvatar,makeFriendAvatar(friend,"avatar-lg"));
+  const text=document.createElement("div"); text.className="ours-head-text";
+  const title=document.createElement("h3"); title.textContent="You & "+friend;
+  const sub=document.createElement("small");
+  const rated=watched.filter(entry=>Object.keys(entry.ratings).length).length;
+  sub.textContent=watched.length+" watched together · "+queue.length+" to watch · "+rated+" rated · "+friendPresenceText(friend);
+  text.append(title,sub);
+  head.replaceChildren(pairEl,text);
+  // lists
+  const queueEl=document.querySelector("#oursQueue");
+  const watchedEl=document.querySelector("#oursWatched");
+  document.querySelector("#oursQueueSection").hidden=!queue.length&&Boolean(query);
+  document.querySelector("#oursWatchedSection").hidden=!watched.length&&Boolean(query);
+  queueEl.replaceChildren(...(queue.length?queue.map(entry=>oursCard(entry,friend,"queue")):[emptyNote("Nothing queued yet — use the 👥 button on any title to add it here.")]));
+  watchedEl.replaceChildren(...(watched.length?watched.map(entry=>oursCard(entry,friend,"watched")):[emptyNote("Titles you watch together (10+ minutes in a watch-together room) show up here automatically.")]));
+  // recommendations
+  const version=++oursRecVersion;
+  const recsEl=document.querySelector("#oursRecs");
+  const recNote=document.querySelector("#oursRecNote");
+  if(!Object.keys(ourListFor(friend)).length){
+    recsEl.replaceChildren(emptyNote("Add or watch a few titles together and your picks will appear here."));
+    recNote.textContent="";
+    return;
+  }
+  if(!recsEl.children.length||recsEl.querySelector(".empty-state")) renderSkeletonCards(recsEl,8);
+  try{
+    const {picks,basedOn}=await recommendForPair(friend);
+    if(version!==oursRecVersion) return;
+    const shown=picks.filter(pick=>!query||pick.item.title.toLowerCase().includes(query));
+    recsEl.replaceChildren(...(shown.length?shown.map(pick=>{
+      const card=makeCard(pick.item,true);
+      const reason=document.createElement("small"); reason.className="ours-reason"; reason.textContent=pick.reason;
+      const add=socialButton("+ Our List","is-ghost ours-add",async button=>{ button.disabled=true; button.textContent="Adding…"; await ourListAdd(friend,pick.item); });
+      card.append(reason,add);
+      return card;
+    }):[emptyNote(query?"No picks match that.":"Not enough to go on yet — rate a few titles you've watched.")]));
+    recNote.textContent="Learning from "+basedOn+(basedOn===1?" title":" titles")+" you share · the more you watch and rate 👍/👎, the sharper these get";
+    if(picks[0]&&!query){
+      renderHero(picks[0].item);
+      heroEyebrow.textContent="PICKED FOR YOU & "+friend.toUpperCase();
+      heroMeta.textContent=heroMeta.textContent+" · "+picks[0].reason;
+      document.querySelector("#heroSection").classList.remove("is-compact");
+    }
+  }catch{
+    if(version===oursRecVersion) recsEl.replaceChildren(emptyNote("Couldn't load picks right now — try again in a moment."));
+  }
+}
+function emptyNote(text){
+  const note=document.createElement("p");
+  note.className="empty-state";
+  note.textContent=text;
+  return note;
+}
+
+// "Picked for you & …" row on the Movies / TV / Anime home pages, for the friend you share the
+// most with
+async function buildPairHomeRow(type){
+  if(!loggedInUser()) return [];
+  await whenSocialReady();
+  const best=friendNames().map(name=>({name,count:Object.keys(ourListFor(name)).length})).filter(entry=>entry.count>0).sort((a,b)=>b.count-a.count)[0];
+  if(!best) return [];
+  const {picks}=await recommendForPair(best.name);
+  const items=picks.filter(pick=>pick.item.type===type).slice(0,16).map(pick=>pick.item);
+  if(items.length<4) return [];
+  const row=buildRow("Picked for you & "+best.name,items,"rowPairPicks");
+  return row?[row]:[];
+}
+
+// ---- 👥 button in the info panel: add to / manage Our List with a friend ----
+const infoOursBtn=document.querySelector("#infoOursBtn");
+const infoOursMenu=document.querySelector("#infoOursMenu");
+function refreshInfoOursButton(){
+  if(!infoOursBtn) return;
+  const friends=friendNames();
+  infoOursBtn.hidden=!friends.length||!infoItem;
+  if(!infoItem) return;
+  const key=watchlistKey(infoItem);
+  const count=friends.filter(name=>ourListFor(name)[key]).length;
+  infoOursBtn.classList.toggle("active",count>0);
+  infoOursBtn.setAttribute("aria-label",count?"In Our List with "+count+(count===1?" friend":" friends"):"Add to Our List with a friend");
+  if(!infoOursMenu.hidden) renderInfoOursMenu();
+}
+function renderInfoOursMenu(){
+  if(!infoItem) return;
+  const key=watchlistKey(infoItem);
+  const heading=document.createElement("p"); heading.className="ours-menu-title"; heading.textContent="Our List with…";
+  const rows=friendNames().map(name=>{
+    const entry=ourListFor(name)[key];
+    const row=document.createElement("div"); row.className="ours-menu-row";
+    const label=document.createElement("span"); label.className="ours-menu-name";
+    label.append(makeFriendAvatar(name,"avatar-xs"),document.createTextNode(" "+name));
+    const actions=document.createElement("div"); actions.className="ours-menu-actions";
+    if(!entry){
+      actions.append(socialButton("+ Add","is-primary",()=>ourListAdd(name,infoItem)));
+    }else{
+      const mine=ratingFrom(entry,social.user);
+      if(entry.watched){
+        actions.append(
+          socialButton("👍","ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(name,infoItem,mine===RATE_LIKE?null:RATE_LIKE)),
+          socialButton("👎","ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(name,infoItem,mine===RATE_DISLIKE?null:RATE_DISLIKE))
+        );
+      }else actions.append(socialButton("✓ Watched","",()=>ourListSetWatched(name,infoItem,true,true)));
+      actions.append(socialButton("✕","is-ghost",()=>ourListRemove(name,key)));
+    }
+    row.append(label,actions);
+    return row;
+  });
+  infoOursMenu.replaceChildren(heading,...rows);
+}
+if(infoOursBtn){
+  infoOursBtn.addEventListener("click",event=>{
+    event.stopPropagation();
+    infoOursMenu.hidden=!infoOursMenu.hidden;
+    if(!infoOursMenu.hidden) renderInfoOursMenu();
+  });
+  document.addEventListener("click",event=>{
+    if(!infoOursMenu.hidden&&!infoOursMenu.contains(event.target)&&event.target!==infoOursBtn) infoOursMenu.hidden=true;
+  });
+}
+document.querySelector("#addFriendForm")?.addEventListener("submit",event=>{
+  event.preventDefault();
+  sendFriendRequest(document.querySelector("#addFriendInput").value);
+});
+document.querySelector("#socialToastClose")?.addEventListener("click",hideSocialToast);
+setInterval(()=>{ if(viewKey==="friends"||viewKey==="ours") renderSocialViews(); },60000); // presence text
+if(viewKey==="friends"||viewKey==="ours") setTimeout(enterSocialView,0);
