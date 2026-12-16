@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216183409">
+  <link rel="stylesheet" href="style.css?v=20261216193708">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -142,6 +142,28 @@
     </div>
   </div>
 
+  <div id="adminModal" class="auth-gate settings-modal is-hidden">
+    <div class="auth-box settings-box">
+      <div class="auth-logo">Direct <span>Sources</span></div>
+      <p class="auth-tag">For a licensed movie no server has (Creative Commons titles, say) — point it straight at an official file. Saved here, it shows up as a "Direct" option for everyone.</p>
+      <div class="admin-search">
+        <input id="adminMovieSearch" type="search" placeholder="Search for a movie…" autocomplete="off">
+        <div class="admin-search-results" id="adminSearchResults"></div>
+      </div>
+      <div class="admin-selected" id="adminSelected" hidden>
+        <p class="settings-note" id="adminSelectedLabel"></p>
+        <form id="adminSourceForm" autocomplete="off">
+          <input id="adminSourceUrl" type="url" placeholder="Direct video URL (https://…mp4)" required>
+          <button type="submit">Save direct source</button>
+        </form>
+      </div>
+      <p id="adminMessage" class="auth-error" hidden></p>
+      <p class="settings-note" id="adminListNote" hidden>Already configured:</p>
+      <div class="admin-list" id="adminList"></div>
+      <button type="button" class="settings-close" id="closeAdminBtn">Close</button>
+    </div>
+  </div>
+
   <div id="activityToast" class="activity-toast" hidden>
     <div class="activity-toast-header">
       <span>Since you were last here</span>
@@ -191,6 +213,7 @@
         <div class="profile-dropdown" id="profileDropdown" hidden>
           <button type="button" id="openSettingsBtn">Settings</button>
           <button type="button" id="openJoinRoomBtn">Watch together</button>
+          <button type="button" id="openAdminBtn" hidden>Direct sources</button>
           <a href="#" id="logoutLink">Log out</a>
         </div>
       </div>
@@ -460,6 +483,22 @@
           await setDoc(doc(db,"config","passwords"),{[username]: newPassword},{merge:true});
         }
       };
+      // Admin-managed direct video sources for titles no scraper server has (see script.js
+      // ADMIN_USER). One doc, keyed by TMDB movie id, so every account's player picks up a
+      // change live via the watch() listener — no redeploy needed to add or remove one.
+      window.weflixDirectSources = {
+        async set(tmdbId, entry){
+          await setDoc(doc(db,"config","directSources"), {[tmdbId]: entry}, {merge:true});
+        },
+        async remove(tmdbId){
+          await setDoc(doc(db,"config","directSources"), {[tmdbId]: deleteField()}, {merge:true});
+        },
+        watch(onChange){
+          return onSnapshot(doc(db,"config","directSources"), snap=>{
+            onChange(snap.exists() ? snap.data() : {});
+          }, ()=>{});
+        }
+      };
       window.weflixActivity = {
         async log(username, type, title, deviceId){
           await addDoc(collection(db,"activity",username,"log"),{type,title,deviceId,ts:Date.now()});
@@ -636,10 +675,11 @@
       window.weflixCloud=null;
       window.weflixRooms=null; window.weflixSocial=null; window.weflixAccount=null;
       window.weflixAuth=null;
+      window.weflixDirectSources=null;
     }
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216183409"></script>
+  <script src="script.js?v=20261216193708"></script>
 </body>
 </html>

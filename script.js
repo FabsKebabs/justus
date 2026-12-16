@@ -143,9 +143,11 @@ loadPasswordOverrides();
     const user=currentUser();
     if(profileName&&user) profileName.textContent=user;
     setTimeout(()=>renderNavAvatar(),0);
+    updateAdminButtonVisibility();
   }
   function forceLogout(message){
     stopCloudSync();
+    updateAdminButtonVisibility();
     if(room) leaveRoom();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
     if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
@@ -891,19 +893,44 @@ const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
 const watchTogetherControl=document.querySelector("#watchTogetherBtn");
 let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
-function isBigBuckBunny(item){return Boolean(item&&item.type==="Movie"&&Number(item.tmdbId)===10378);}
-// Big Buck Bunny is Creative Commons / freely distributed by the Blender Foundation, so it
-// isn't in scraper-backed catalogs like Vidcore (nothing to pirate). Serve it straight from
-// the official source instead of relying on that server finding it. A raw media file loaded
-// directly in the sandboxed iframe gets treated as a download and blocked (sandbox has no
-// allow-downloads, deliberately, since the iframe also hosts third-party embeds) — so this
-// source plays in its own plain <video> element instead of the iframe.
-const DIRECT_SOURCES={10378:"https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4"};
-function directSourceFor(item){ return item?DIRECT_SOURCES[Number(item.tmdbId)]||"":""; }
+// ---- Direct sources (admin-managed) ----
+// Some licensed movies (Creative Commons / freely distributed ones, say) never get scraped
+// into catalogs like Vidcore because there's nothing to pirate — the scraper has no source for
+// them even though the title/ID is perfectly valid. For those, a chosen TMDB movie can be
+// pointed straight at an official file instead. This list is shared via Firestore (config/
+// directSources) so every account sees the same set; only the admin account can add to it
+// (see ADMIN_USER below) — enforced in the UI only, same "not real security" caveat as the
+// password-override pattern earlier in this file.
+// A raw media file loaded directly in the sandboxed player iframe gets treated as a download
+// and blocked (sandbox has no allow-downloads, deliberately, since the iframe also hosts
+// third-party embeds) — so a direct source plays in its own plain <video> element instead.
+const ADMIN_USER="Fabs";
+function isAdminUser(){ const user=loggedInUser(); return Boolean(user)&&user.toLowerCase()===ADMIN_USER.toLowerCase(); }
+let directSources={10378:{url:"https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4",title:"Big Buck Bunny"}}; // built-in seed; Firestore overlays/extends this
+function directSourceFor(item){ const entry=item&&directSources[Number(item.tmdbId)]; return entry?entry.url:""; }
+function withDirectSources(callback){
+  if(window.weflixDirectSources){ callback(window.weflixDirectSources); }
+  else { window.addEventListener("weflix-session-ready",()=>callback(window.weflixDirectSources),{once:true}); }
+}
+function normalizeDirectSources(raw){
+  const out={};
+  Object.entries(raw||{}).forEach(([id,entry])=>{
+    if(entry&&typeof entry.url==="string"&&entry.url) out[Number(id)]={url:entry.url,title:entry.title||"",addedBy:entry.addedBy||"",ts:Number(entry.ts)||0};
+  });
+  return out;
+}
+withDirectSources(store=>{
+  if(!store) return;
+  store.watch(raw=>{
+    directSources={...directSources,...normalizeDirectSources(raw)};
+    if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
+    renderAdminSourceList();
+  });
+});
 function stopDirectPlayer(){ directPlayer.pause(); directPlayer.removeAttribute("src"); directPlayer.load(); directPlayer.hidden=true; }
 function serverOptionsFor(item){
   const options=[["main","Main server"],["vidcore","Vidcore"]];
-  if(directSourceFor(item)) options.push(["direct","Direct (Blender.org)"]);
+  if(directSourceFor(item)) options.push(["direct","Direct"]);
   return options;
 }
 function renderServerChoices(item){
@@ -916,7 +943,7 @@ function renderServerChoices(item){
   });
 }
 function serverUrlFor(server,item){
-  if(server==="vidcore") return "https://vidcore.io/movie/10378?autoPlay=true";
+  if(server==="vidcore") return "https://vidcore.io/movie/"+item.tmdbId+"?autoPlay=true";
   if(server==="direct") return directSourceFor(item);
   return anthraUrl(item,{seasonNumber:playingSeason,episodeNumber:playingEpisode});
 }
@@ -2396,7 +2423,7 @@ function openPlayer(item,selection={}){
   ensurePlayerExtras();
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
-  if(isBigBuckBunny(item)&&!room) showPlayerServerChooser();
+  if(directSourceFor(item)&&!room) showPlayerServerChooser();
   else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
@@ -3700,6 +3727,111 @@ document.querySelector("#joinRoomForm").addEventListener("submit",event=>{
   joinRoomError.hidden=true;
   joinRoom(joinRoomInput.value);
 });
+
+// ---- Admin: direct sources panel (Fabs-only; see ADMIN_USER near directSources above) ----
+const openAdminBtn=document.querySelector("#openAdminBtn");
+const adminModal=document.querySelector("#adminModal");
+const adminMovieSearch=document.querySelector("#adminMovieSearch");
+const adminSearchResults=document.querySelector("#adminSearchResults");
+const adminSelected=document.querySelector("#adminSelected");
+const adminSelectedLabel=document.querySelector("#adminSelectedLabel");
+const adminSourceForm=document.querySelector("#adminSourceForm");
+const adminSourceUrl=document.querySelector("#adminSourceUrl");
+const adminMessage=document.querySelector("#adminMessage");
+const adminList=document.querySelector("#adminList");
+const adminListNote=document.querySelector("#adminListNote");
+let adminPickedMovie=null;
+function updateAdminButtonVisibility(){
+  // Queries fresh rather than closing over the `openAdminBtn` const below: reveal()/forceLogout()
+  // in the auth-gate IIFE near the top of this file can call this synchronously on page load
+  // (for an already-logged-in visitor), before that later const has been initialized.
+  const btn=document.querySelector("#openAdminBtn");
+  if(btn) btn.hidden=!isAdminUser();
+}
+function adminShowMessage(text,ok){
+  if(!adminMessage) return;
+  adminMessage.textContent=text; adminMessage.hidden=!text; adminMessage.classList.toggle("is-ok",Boolean(ok));
+}
+function openAdminModal(){
+  const dropdown=document.querySelector("#profileDropdown");
+  if(dropdown) dropdown.hidden=true;
+  if(!isAdminUser()) return;
+  adminMovieSearch.value=""; adminSearchResults.replaceChildren(); adminSelected.hidden=true; adminPickedMovie=null;
+  adminShowMessage("");
+  renderAdminSourceList();
+  adminModal.classList.remove("is-hidden");
+  setTimeout(()=>adminMovieSearch.focus(),50);
+}
+function closeAdminModal(){ adminModal.classList.add("is-hidden"); }
+function renderAdminSourceList(){
+  if(!adminList) return;
+  const entries=Object.entries(directSources);
+  adminListNote.hidden=entries.length===0;
+  adminList.replaceChildren();
+  entries.sort((a,b)=>(b[1].ts||0)-(a[1].ts||0)).forEach(([tmdbId,entry])=>{
+    const row=document.createElement("div"); row.className="admin-list-row";
+    const label=document.createElement("span"); label.textContent=entry.title?entry.title:("TMDB #"+tmdbId); label.title=entry.url;
+    const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove";
+    remove.addEventListener("click",()=>{
+      if(!isAdminUser()) return;
+      withDirectSources(store=>{
+        if(!store){ adminShowMessage("Can't reach the shared store right now — try again shortly."); return; }
+        store.remove(tmdbId).then(()=>{
+          delete directSources[Number(tmdbId)];
+          renderAdminSourceList();
+          if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
+        }).catch(()=>adminShowMessage("Couldn't remove that — check your connection and try again."));
+      });
+    });
+    row.append(label,remove); adminList.append(row);
+  });
+}
+let adminSearchTimer=null;
+if(adminMovieSearch) adminMovieSearch.addEventListener("input",()=>{
+  clearTimeout(adminSearchTimer);
+  const query=adminMovieSearch.value.trim();
+  if(!query){ adminSearchResults.replaceChildren(); return; }
+  adminSearchTimer=setTimeout(async()=>{
+    let results=[];
+    try{ results=mapTmdbResults((await tmdbFetch("search/movie",{query})).results); }catch{ return; }
+    adminSearchResults.replaceChildren();
+    results.slice(0,8).forEach(movie=>{
+      const button=document.createElement("button"); button.type="button"; button.className="admin-result";
+      const img=document.createElement("img");
+      img.src=movie.poster_path?("https://image.tmdb.org/t/p/w92"+movie.poster_path):"icons/favicon-32.png";
+      img.alt="";
+      const span=document.createElement("span"); span.textContent=movie.title+(movie.year?" ("+movie.year+")":"");
+      button.append(img,span);
+      button.addEventListener("click",()=>{
+        adminPickedMovie={id:movie.id,title:movie.title+(movie.year?" ("+movie.year+")":"")};
+        adminSelectedLabel.textContent="Direct source for: "+adminPickedMovie.title;
+        adminSourceUrl.value=(directSources[movie.id]&&directSources[movie.id].url)||"";
+        adminSelected.hidden=false;
+        adminShowMessage("");
+      });
+      adminSearchResults.append(button);
+    });
+  },300);
+});
+if(adminSourceForm) adminSourceForm.addEventListener("submit",event=>{
+  event.preventDefault();
+  if(!adminPickedMovie||!isAdminUser()) return;
+  const url=adminSourceUrl.value.trim();
+  if(!url){ return; }
+  withDirectSources(store=>{
+    if(!store){ adminShowMessage("Can't reach the shared store right now — try again shortly."); return; }
+    const entry={url,title:adminPickedMovie.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
+    store.set(adminPickedMovie.id,entry).then(()=>{
+      directSources[Number(adminPickedMovie.id)]=entry;
+      adminShowMessage("Saved — everyone will see a Direct option for this title.",true);
+      renderAdminSourceList();
+      if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
+    }).catch(()=>adminShowMessage("Couldn't save — check your connection and try again."));
+  });
+});
+if(openAdminBtn) openAdminBtn.addEventListener("click",openAdminModal);
+document.querySelector("#closeAdminBtn").addEventListener("click",closeAdminModal);
+updateAdminButtonVisibility();
 
 // =====================================================================
 // Airing schedule — anime episodes airing over the next 7 days (AniList), in local time,
