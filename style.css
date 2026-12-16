@@ -638,3 +638,4 @@ footer p{font-size:11px;color:#777b88}
 }
 nav a{white-space:nowrap}
 @media(min-width:851px) and (max-width:1180px){nav{gap:15px}nav a{font-size:12.5px}}
+.auth-error.is-ok{color:#46d369}

@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216174138">
+  <link rel="stylesheet" href="style.css?v=20261216175008">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -46,6 +46,7 @@
       <div class="settings-tabs" role="tablist">
         <button type="button" class="settings-tab is-active" role="tab" data-settings-tab="avatar">Profile picture</button>
         <button type="button" class="settings-tab" role="tab" data-settings-tab="password">Password</button>
+        <button type="button" class="settings-tab" role="tab" data-settings-tab="username">Username</button>
       </div>
       <section class="settings-pane" data-settings-pane="avatar">
         <div class="avatar-sources">
@@ -65,6 +66,15 @@
           <button type="submit">Save new password</button>
         </form>
         <p id="settingsMessage" class="auth-error" hidden></p>
+      </section>
+      <section class="settings-pane" data-settings-pane="username" hidden>
+        <form id="changeUsernameForm" autocomplete="off">
+          <input id="newUsername" type="text" placeholder="New username" maxlength="24" autocomplete="off" required>
+          <input id="usernamePass" type="password" placeholder="Current password (to confirm)" autocomplete="current-password" required>
+          <button type="submit" id="changeUsernameBtn">Change username</button>
+        </form>
+        <p class="settings-note">Your My List, likes, watch progress, profile picture, friends and Our Lists all move to the new name. Your password stays the same. Any other device logged in as you will need to log in again with the new name.</p>
+        <p id="usernameMessage" class="auth-error" hidden></p>
       </section>
       <button type="button" class="settings-close" id="closeSettingsBtn">Close</button>
     </div>
@@ -347,7 +357,7 @@
   <footer><a class="brand" href="?view=movies&page=1">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, writeBatch, deleteField, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -419,6 +429,64 @@
           }, err=>{ console.warn("[weflix social] our list listen failed:", err && err.code); });
         }
       };
+      // Rename an account: copy everything to the new name first, then switch the login, and only
+      // then delete the old copies — so a dropped connection halfway leaves the old account intact.
+      window.weflixAccount = {
+        async rename(oldName, newName, password, deviceId, onStep){
+          const step=text=>{ try{ onStep&&onStep(text); }catch{} };
+          const pairId=(a,b)=>"pair__"+[a,b].sort().join("__");
+          const commitAll=async ops=>{
+            for(let i=0;i<ops.length;i+=400){
+              const batch=writeBatch(db);
+              ops.slice(i,i+400).forEach(op=>op.kind==="set"?batch.set(op.ref,op.data):batch.delete(op.ref));
+              await batch.commit();
+            }
+          };
+          const swap=(map)=>{ const out={}; Object.entries(map||{}).forEach(([k,v])=>{ out[k===oldName?newName:k]=v; }); return out; };
+          const personal=["watchlist","likes","progress","profile","friends"];
+          const oldDocs={};
+          step("Copying your lists and watch progress…");
+          const copies=[];
+          for(const name of personal){
+            const snap=await getDocs(collection(db,"users",oldName,name));
+            oldDocs[name]=snap.docs;
+            snap.docs.forEach(d=>{
+              let data=d.data();
+              if(name==="profile") data={...data,name:newName};
+              copies.push({kind:"set",ref:doc(db,"users",newName,name,d.id),data});
+            });
+          }
+          await commitAll(copies);
+          step("Updating your friends and Our Lists…");
+          const friendOps=[], pairCleanup=[];
+          for(const d of oldDocs.friends){
+            const friend=(d.data()&&d.data().user)||d.id;
+            const theirs=await getDoc(doc(db,"users",friend,"friends",oldName));
+            if(theirs.exists()){
+              friendOps.push({kind:"set",ref:doc(db,"users",friend,"friends",newName),data:{...theirs.data(),user:newName}});
+              pairCleanup.push({kind:"delete",ref:theirs.ref});
+            }
+            const items=await getDocs(collection(db,"users",pairId(oldName,friend),"ourlist"));
+            items.docs.forEach(item=>{
+              const data=item.data();
+              friendOps.push({kind:"set",ref:doc(db,"users",pairId(newName,friend),"ourlist",item.id),data:{...data,addedBy:data.addedBy===oldName?newName:data.addedBy,ratings:swap(data.ratings)}});
+              pairCleanup.push({kind:"delete",ref:item.ref});
+            });
+          }
+          await commitAll(friendOps);
+          step("Switching your login…");
+          await setDoc(doc(db,"config","passwords"),{[newName]:password,[oldName]:deleteField()},{merge:true});
+          // from here on the new name is the real login, whatever happens next
+          try{
+            await setDoc(doc(db,"sessions",newName),{deviceId,ts:Date.now()});
+            await setDoc(doc(db,"sessions",oldName),{deviceId:"renamed",renamedTo:newName,ts:Date.now()});
+          }catch{}
+          step("Tidying up the old name…");
+          const cleanup=[...pairCleanup];
+          personal.forEach(name=>oldDocs[name].forEach(d=>cleanup.push({kind:"delete",ref:d.ref})));
+          await commitAll(cleanup).catch(()=>{});
+        }
+      };
       window.weflixCloud = {
         put(username, map, key, data){
           return setDoc(doc(db,"users",username,map,encodeURIComponent(key)), data);
@@ -472,12 +540,12 @@
       window.weflixActivity=null;
       window.weflixWatchlist=null;
       window.weflixCloud=null;
-      window.weflixRooms=null; window.weflixSocial=null;
+      window.weflixRooms=null; window.weflixSocial=null; window.weflixAccount=null;
       window.weflixAuth=null;
     }
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216174138"></script>
+  <script src="script.js?v=20261216175008"></script>
 </body>
 </html>

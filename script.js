@@ -143,6 +143,7 @@ loadPasswordOverrides();
       if(!session) return;
       try{
         unwatch=session.watch(user,data=>{
+          if(data&&data.renamedTo){ forceLogout("Your username was changed to “"+String(data.renamedTo).slice(0,40)+"” — log in again with the new name."); return; }
           if(data&&data.deviceId&&data.deviceId!==deviceId){
             forceLogout("This login was used on another device, so you've been signed out here.");
           }
@@ -160,7 +161,9 @@ loadPasswordOverrides();
       withSession(session=>{
         if(!session) return;
         session.check(user).then(data=>{
-          if(data&&data.deviceId&&data.deviceId!==deviceId){
+          if(data&&data.renamedTo){
+            forceLogout("Your username was changed to “"+String(data.renamedTo).slice(0,40)+"” — log in again with the new name.");
+          }else if(data&&data.deviceId&&data.deviceId!==deviceId){
             forceLogout("This login was used on another device, so you've been signed out here.");
           }else{
             session.claim(user,deviceId).catch(()=>{});
@@ -196,6 +199,7 @@ loadPasswordOverrides();
       }
     });
   }
+  window.weflixAuthGate={deviceId,authKey:AUTH_KEY,findCanonicalUser};
   const logoutLink=document.querySelector("#logoutLink");
   if(logoutLink) logoutLink.addEventListener("click",event=>{
     event.preventDefault();
@@ -4762,3 +4766,54 @@ document.querySelector("#addFriendForm")?.addEventListener("submit",event=>{
 document.querySelector("#socialToastClose")?.addEventListener("click",hideSocialToast);
 setInterval(()=>{ if(viewKey==="friends"||viewKey==="ours") renderSocialViews(); },60000); // presence text
 if(viewKey==="friends"||viewKey==="ours") setTimeout(enterSocialView,0);
+
+// =====================================================================
+// Settings → Username: rename your account (everything moves with you)
+// =====================================================================
+const changeUsernameForm=document.querySelector("#changeUsernameForm");
+const usernameMessage=document.querySelector("#usernameMessage");
+function sayUsername(text,isError){
+  usernameMessage.textContent=text;
+  usernameMessage.hidden=false;
+  usernameMessage.classList.toggle("is-ok",!isError);
+}
+if(changeUsernameForm) changeUsernameForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const oldName=loggedInUser();
+  const newName=document.querySelector("#newUsername").value.trim();
+  const pass=document.querySelector("#usernamePass").value;
+  const button=document.querySelector("#changeUsernameBtn");
+  if(!oldName||!window.weflixAccount||!window.weflixAuthGate){ sayUsername("Can't change it right now — try again in a moment.",true); return; }
+  if(!/^[A-Za-z0-9_.-]{2,24}$/.test(newName)){ sayUsername("Use 2–24 letters, numbers, dots, dashes or underscores (no spaces).",true); return; }
+  if(/^pair__/i.test(newName)){ sayUsername("That name isn't allowed.",true); return; }
+  if(newName===oldName){ sayUsername("That's already your username.",true); return; }
+  const accounts=await refreshPasswordOverrides();
+  if(!accounts||!Object.keys(accounts).length){ sayUsername("Couldn't reach the server — try again in a moment.",true); return; }
+  if(effectivePassword(oldName,accounts)!==pass){ sayUsername("Current password is wrong.",true); return; }
+  const clash=Object.keys(accounts).find(key=>key.toLowerCase()===newName.toLowerCase()&&key!==oldName);
+  if(clash){ sayUsername("“"+newName+"” is already taken.",true); return; }
+  button.disabled=true;
+  try{
+    if(room) await leaveRoom();
+    stopCloudSync();
+    await window.weflixAccount.rename(oldName,newName,pass,window.weflixAuthGate.deviceId,text=>sayUsername(text,false));
+    // this device: switch to the new name without losing anything stored locally
+    try{
+      localStorage.setItem(window.weflixAuthGate.authKey,newName);
+      if(syncMeta){ syncMeta.owner=newName; saveSyncMetaNow(); }
+      const avatar=localStorage.getItem(AVATAR_CACHE_PREFIX+oldName);
+      if(avatar!==null) localStorage.setItem(AVATAR_CACHE_PREFIX+newName,avatar);
+      localStorage.removeItem(AVATAR_CACHE_PREFIX+oldName);
+      const seen=localStorage.getItem(activitySeenKey(oldName));
+      if(seen!==null) localStorage.setItem(activitySeenKey(newName),seen);
+    }catch{}
+    sayUsername("Done! You're now “"+newName+"”. Reloading…",false);
+    setTimeout(()=>location.reload(),1200);
+  }catch(error){
+    console.warn("[weflix] rename failed",error);
+    sayUsername("Something went wrong partway — your old username still works. Try again in a moment.",true);
+    button.disabled=false;
+    requestCloudSync(oldName);
+  }
+});
+
