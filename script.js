@@ -911,7 +911,10 @@ let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
 // A raw media file loaded directly in the sandboxed player iframe gets treated as a download
 // and blocked (sandbox has no allow-downloads, deliberately, since the iframe also hosts
 // third-party embeds) — so a direct source plays in its own plain <video> element instead.
-let directSources={10378:{url:"https://download.blender.org/demo/movies/BBB/bbb_sunflower_1080p_30fps_normal.mp4",title:"Big Buck Bunny"}}; // built-in seed; Firestore overlays/extends this
+// Built-in seed; Firestore overlays/extends this. Blender's own download server now only offers
+// .zip files (not playable in a <video>), so this points at the Internet Archive's copy of the
+// same CC-licensed release, which serves a real streamable .mp4.
+let directSources={10378:{url:"https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",title:"Big Buck Bunny"}};
 function directSourceFor(item){ const entry=item&&directSources[Number(item.tmdbId)]; return entry?entry.url:""; }
 function withDirectSources(callback){
   if(window.weflixDirectSources){ callback(window.weflixDirectSources); }
@@ -3823,16 +3826,40 @@ if(adminMovieSearch) adminMovieSearch.addEventListener("input",()=>{
     });
   },300);
 });
-if(adminSourceForm) adminSourceForm.addEventListener("submit",event=>{
+// Before saving, make sure the link actually plays in a <video> — a page URL, a .zip, or a dead
+// link would otherwise be saved and then show "This title isn't available" for everyone.
+function probeVideoUrl(url){
+  return new Promise(resolve=>{
+    const probe=document.createElement("video");
+    probe.muted=true; probe.preload="metadata";
+    let settled=false;
+    const finish=ok=>{ if(settled) return; settled=true; clearTimeout(timer); probe.removeAttribute("src"); probe.load(); resolve(ok); };
+    const timer=setTimeout(()=>finish(false),20000);
+    probe.addEventListener("loadedmetadata",()=>finish(true),{once:true});
+    probe.addEventListener("error",()=>finish(false),{once:true});
+    probe.src=url;
+  });
+}
+if(adminSourceForm) adminSourceForm.addEventListener("submit",async event=>{
   event.preventDefault();
   if(!adminPickedMovie||!isAdminUser()) return;
+  const picked=adminPickedMovie; // the movie being saved, even if another result is clicked mid-check
   const url=adminSourceUrl.value.trim();
   if(!url){ return; }
+  const saveButton=adminSourceForm.querySelector("button[type=submit]");
+  if(saveButton){ saveButton.disabled=true; saveButton.textContent="Checking the link plays…"; }
+  adminShowMessage("");
+  const plays=await probeVideoUrl(url);
+  if(saveButton){ saveButton.disabled=false; saveButton.textContent="Save direct source"; }
+  if(!plays){
+    adminShowMessage("That link didn't load as a video. It needs to be a direct video file (.mp4 or .webm) — not a web page, a .zip, or a link that needs a login.");
+    return;
+  }
   withDirectSources(store=>{
     if(!store){ adminShowMessage("Can't reach the shared store right now — try again shortly."); return; }
-    const entry={url,title:adminPickedMovie.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
-    store.set(adminPickedMovie.id,entry).then(()=>{
-      directSources[Number(adminPickedMovie.id)]=entry;
+    const entry={url,title:picked.title,addedBy:loggedInUser()||ADMIN_USER,ts:Date.now()};
+    store.set(picked.id,entry).then(()=>{
+      directSources[Number(picked.id)]=entry;
       adminShowMessage("Saved — everyone will see a Direct option for this title.",true);
       renderAdminSourceList();
       if(playerServerChooser&&!playerServerChooser.hidden) renderServerChoices(activeItem);
