@@ -93,27 +93,18 @@ function checkActivity(user){
   });
 }
 
-let passwordOverridesPromise=null;
-function loadPasswordOverrides(){
-  if(!passwordOverridesPromise){
-    passwordOverridesPromise=new Promise(resolve=>{
-      withAuth(auth=>{
-        if(!auth) return resolve({});
-        auth.getPasswordOverrides().then(data=>resolve(data||{})).catch(()=>resolve({}));
-      });
-    });
-  }
-  return passwordOverridesPromise;
+// Logins are checked by Firebase Authentication (see window.weflixAuth in index.html); this file
+// never sees anyone else's password. Friendly messages for the errors people can actually hit:
+function loginErrorText(error){
+  const code=error&&error.code||"";
+  if(code==="auth/invalid-credential"||code==="auth/wrong-password"||code==="auth/user-not-found"||code==="auth/invalid-email") return "Wrong username or password.";
+  if(code==="weflix/no-access") return "This account doesn't have access any more. Ask "+ADMIN_USER+".";
+  if(code==="auth/too-many-requests") return "Too many tries — wait a few minutes, then try again.";
+  if(code==="auth/weak-password") return "Your password is too short for the new secure login (it needs 6+ characters). Ask "+ADMIN_USER+" to make you a new one.";
+  if(code==="auth/operation-not-allowed") return "Logins aren't switched on in Firebase yet (Authentication → Email/Password).";
+  if(code==="auth/network-request-failed") return "Couldn't reach the login server — check your connection.";
+  return "Couldn't log in right now — try again in a moment.";
 }
-function refreshPasswordOverrides(){
-  passwordOverridesPromise=null;
-  return loadPasswordOverrides();
-}
-function effectivePassword(user,credentials){
-  return credentials?credentials[user]:undefined;
-}
-// kick off an early fetch so it's usually ready by the time someone submits a form
-loadPasswordOverrides();
 
 (function authGate(){
   const AUTH_KEY="weflix.auth.v1";
@@ -159,6 +150,7 @@ loadPasswordOverrides();
     updateAdminButtonVisibility();
     if(room) leaveRoom();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
+    if(window.weflixAuth) window.weflixAuth.signOut();
     if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
     if(gate) gate.classList.remove("is-hidden");
     document.body.classList.add("auth-locked");
@@ -178,6 +170,19 @@ loadPasswordOverrides();
       }catch{}
     });
   }
+
+  // Once Firebase says who's really signed in: a device that only "remembers" a username (or the
+  // old plain-text login) gets the login screen; a renamed account picks up its new name.
+  withAuth(()=>{
+    const who=window.weflixSignedIn;
+    if(who===undefined) return; // couldn't tell (offline) — leave things as they are
+    if(!who||!who.username){
+      if(who&&!who.username&&window.weflixAuth) window.weflixAuth.signOut();
+      if(isLoggedIn()) forceLogout("WeFlix has a new, more secure login — please log in again with your usual username and password.");
+      return;
+    }
+    if(currentUser()!==who.username){ try{ localStorage.setItem(AUTH_KEY,who.username); }catch{} location.reload(); }
+  });
 
   if(isLoggedIn()){
     reveal();
@@ -208,30 +213,32 @@ loadPasswordOverrides();
       event.preventDefault();
       const typed=document.querySelector("#authUser").value.trim();
       const pass=document.querySelector("#authPass").value;
-      const overrides=await loadPasswordOverrides();
-      const user=findCanonicalUser(typed,overrides);
-      const expected=user?effectivePassword(user,overrides):null;
-      if(user&&expected&&expected===pass){
-        try{ localStorage.setItem(AUTH_KEY,user); }catch{}
+      const submitBtn=form.querySelector("button[type=submit]");
+      if(!typed||!pass) return;
+      const auth=await new Promise(resolve=>withAuth(resolve));
+      if(!auth){ if(errorEl){ errorEl.textContent="Couldn't reach the login server — try again in a moment."; errorEl.hidden=false; } return; }
+      if(submitBtn) submitBtn.disabled=true;
+      try{
+        const who=await auth.signIn(typed,pass,ADMIN_USER);
+        try{ localStorage.setItem(AUTH_KEY,who.username); }catch{}
         if(errorEl) errorEl.hidden=true;
-        reveal();
-        checkActivity(user);
-        requestCloudSync(user);
         const session=await new Promise(resolve=>withSession(resolve));
-        if(session){ try{ await session.claim(user,deviceId); }catch{} }
-        watchForTakeover(user);
-      }else{
-        if(errorEl){ errorEl.textContent="Wrong username or password."; errorEl.hidden=false; }
+        if(session){ try{ await session.claim(who.username,deviceId); }catch{} }
+        location.reload(); // start fresh as the signed-in account
+      }catch(error){
+        if(errorEl){ errorEl.textContent=loginErrorText(error); errorEl.hidden=false; }
         document.querySelector("#authPass").value="";
+        if(submitBtn) submitBtn.disabled=false;
       }
     });
   }
   window.weflixAuthGate={deviceId,authKey:AUTH_KEY,findCanonicalUser};
   const logoutLink=document.querySelector("#logoutLink");
-  if(logoutLink) logoutLink.addEventListener("click",event=>{
+  if(logoutLink) logoutLink.addEventListener("click",async event=>{
     event.preventDefault();
     try{ localStorage.removeItem(AUTH_KEY); }catch{}
     if(unwatch){ try{ unwatch(); }catch{} }
+    if(window.weflixAuth) await window.weflixAuth.signOut();
     location.reload();
   });
 
@@ -298,9 +305,8 @@ loadPasswordOverrides();
         if(settingsMessage){ settingsMessage.textContent="New passwords don't match."; settingsMessage.hidden=false; }
         return;
       }
-      const overrides=await loadPasswordOverrides();
-      if(effectivePassword(user,overrides)!==currentPassVal){
-        if(settingsMessage){ settingsMessage.textContent="Current password is wrong."; settingsMessage.hidden=false; }
+      if(newPassVal.length<6){
+        if(settingsMessage){ settingsMessage.textContent="Use at least 6 characters."; settingsMessage.hidden=false; }
         return;
       }
       withAuth(auth=>{
@@ -308,12 +314,16 @@ loadPasswordOverrides();
           if(settingsMessage){ settingsMessage.textContent="Can't save right now — try again in a moment."; settingsMessage.hidden=false; }
           return;
         }
-        auth.setPasswordOverride(user,newPassVal).then(()=>{
-          refreshPasswordOverrides();
+        auth.changePassword(currentPassVal,newPassVal).then(()=>{
           if(settingsMessage){ settingsMessage.textContent="Password updated."; settingsMessage.hidden=false; }
           if(changePasswordForm) changePasswordForm.reset();
-        }).catch(()=>{
-          if(settingsMessage){ settingsMessage.textContent="Couldn't save the new password — check your connection and try again."; settingsMessage.hidden=false; }
+        }).catch(error=>{
+          const code=error&&error.code||"";
+          const text=(code==="auth/invalid-credential"||code==="auth/wrong-password")?"Current password is wrong."
+            :code==="auth/weak-password"?"Use at least 6 characters."
+            :code==="auth/too-many-requests"?"Too many tries — wait a few minutes."
+            :"Couldn't save the new password — check your connection and try again.";
+          if(settingsMessage){ settingsMessage.textContent=text; settingsMessage.hidden=false; }
         });
       });
     });
@@ -3957,10 +3967,73 @@ function openAdminModal(){
   adminMovieSearch.value=""; adminSearchResults.replaceChildren(); adminSelected.hidden=true; adminPickedMovie=null;
   adminShowMessage("");
   renderAdminSourceList();
+  renderAdminAccounts();
   adminModal.classList.remove("is-hidden");
-  setTimeout(()=>adminMovieSearch.focus(),50);
+  setTimeout(()=>{ const box=document.querySelector("#adminNewUser"); if(box) box.focus(); },50);
 }
 function closeAdminModal(){ adminModal.classList.add("is-hidden"); }
+
+// ---- Admin: accounts (Firebase Authentication; only accounts made here can log in) ----
+const adminAccountForm=document.querySelector("#adminAccountForm");
+const adminAccountList=document.querySelector("#adminAccountList");
+const adminAccountMessage=document.querySelector("#adminAccountMessage");
+const adminLegacyNote=document.querySelector("#adminLegacyNote");
+function adminAccountSay(text,ok){
+  if(!adminAccountMessage) return;
+  adminAccountMessage.textContent=text; adminAccountMessage.hidden=!text; adminAccountMessage.classList.toggle("is-ok",Boolean(ok));
+}
+async function renderAdminAccounts(){
+  if(!adminAccountList||!window.weflixAuth) return;
+  let accounts=[];
+  try{ accounts=await window.weflixAuth.listAccounts(); }catch{ adminAccountSay("Couldn't load accounts — check your connection."); return; }
+  adminAccountList.replaceChildren();
+  accounts.sort((a,b)=>String(a.username).localeCompare(String(b.username))).forEach(account=>{
+    const row=document.createElement("div"); row.className="admin-list-row";
+    const label=document.createElement("span"); label.textContent=account.username||"(unnamed)";
+    if(account.admin){ const badge=document.createElement("small"); badge.className="admin-badge"; badge.textContent="admin"; label.append(badge); }
+    row.append(label);
+    if(!account.admin){
+      const remove=document.createElement("button"); remove.type="button"; remove.textContent="Remove access";
+      let armed=false;
+      remove.addEventListener("click",async()=>{
+        if(!armed){ armed=true; remove.textContent="Click again to remove"; remove.classList.add("is-confirming"); setTimeout(()=>{ armed=false; remove.textContent="Remove access"; remove.classList.remove("is-confirming"); },4000); return; }
+        remove.disabled=true;
+        try{ await window.weflixAuth.removeAccess(account.uid); adminAccountSay(account.username+" can't log in any more.",true); renderAdminAccounts(); }
+        catch{ remove.disabled=false; adminAccountSay("Couldn't remove that — check your connection."); }
+      });
+      row.append(remove);
+    }
+    adminAccountList.append(row);
+  });
+  try{
+    const left=await window.weflixAuth.legacyCount();
+    adminLegacyNote.hidden=!left;
+    if(left) adminLegacyNote.textContent="The old plain-text login list still exists. Once everyone has logged in once (they'll appear above), delete it in Firebase (Firestore → config → passwords) and turn on the security rules.";
+  }catch{}
+}
+if(adminAccountForm) adminAccountForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  if(!isAdminUser()||!window.weflixAuth) return;
+  const username=document.querySelector("#adminNewUser").value.trim();
+  const password=document.querySelector("#adminNewPass").value;
+  if(!/^[A-Za-z0-9_.-]{2,24}$/.test(username)){ adminAccountSay("Usernames are 2–24 letters, numbers, dots, dashes or underscores (no spaces)."); return; }
+  if(/^pair__/i.test(username)){ adminAccountSay("That name isn't allowed."); return; }
+  if(password.length<6){ adminAccountSay("Passwords need at least 6 characters."); return; }
+  const button=document.querySelector("#adminCreateBtn");
+  button.disabled=true; adminAccountSay("");
+  try{
+    if(await window.weflixAuth.nameTaken(username)){ adminAccountSay("“"+username+"” is already taken."); return; }
+    await window.weflixAuth.createAccount(username,password);
+    adminAccountForm.reset();
+    adminAccountSay("Done — "+username+" can log in now.",true);
+    renderAdminAccounts();
+  }catch(error){
+    const code=error&&error.code||"";
+    adminAccountSay(code==="auth/operation-not-allowed"?"Logins aren't switched on in Firebase yet (Authentication → Email/Password)."
+      :code==="auth/weak-password"?"Passwords need at least 6 characters."
+      :"Couldn't create the account — check your connection and try again.");
+  }finally{ button.disabled=false; }
+});
 function renderAdminSourceList(){
   if(!adminList) return;
   const entries=Object.entries(directSources);
@@ -4596,9 +4669,8 @@ async function sendFriendRequest(rawName){
   if(!me){ say("Log in first.",true); return; }
   if(!typed){ say("Type their WeFlix username.",true); return; }
   say("Looking them up…");
-  let accounts={};
-  try{ accounts=await window.weflixAuth.getPasswordOverrides(); }catch{ say("Couldn't reach the server — try again in a moment.",true); return; }
-  const name=findCanonicalUsername(typed,accounts);
+  let name=null;
+  try{ name=await window.weflixAuth.lookupUser(typed); }catch{ say("Couldn't reach the server — try again in a moment.",true); return; }
   if(!name){ say("There's no WeFlix account called “"+typed.slice(0,40)+"”.",true); return; }
   if(name===me){ say("That's you.",true); return; }
   const existing=social.friends[name];
@@ -5281,11 +5353,9 @@ if(changeUsernameForm) changeUsernameForm.addEventListener("submit",async event=
   if(!/^[A-Za-z0-9_.-]{2,24}$/.test(newName)){ sayUsername("Use 2–24 letters, numbers, dots, dashes or underscores (no spaces).",true); return; }
   if(/^pair__/i.test(newName)){ sayUsername("That name isn't allowed.",true); return; }
   if(newName===oldName){ sayUsername("That's already your username.",true); return; }
-  const accounts=await refreshPasswordOverrides();
-  if(!accounts||!Object.keys(accounts).length){ sayUsername("Couldn't reach the server — try again in a moment.",true); return; }
-  if(effectivePassword(oldName,accounts)!==pass){ sayUsername("Current password is wrong.",true); return; }
-  const clash=Object.keys(accounts).find(key=>key.toLowerCase()===newName.toLowerCase()&&key!==oldName);
-  if(clash){ sayUsername("“"+newName+"” is already taken.",true); return; }
+  if(!window.weflixAuth){ sayUsername("Couldn't reach the server — try again in a moment.",true); return; }
+  if(!(await window.weflixAuth.verifyPassword(pass))){ sayUsername("Current password is wrong.",true); return; }
+  if(newName.toLowerCase()!==oldName.toLowerCase()&&await window.weflixAuth.nameTaken(newName)){ sayUsername("“"+newName+"” is already taken.",true); return; }
   button.disabled=true;
   try{
     if(room) await leaveRoom();

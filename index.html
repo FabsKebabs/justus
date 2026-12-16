@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261216233343">
+  <link rel="stylesheet" href="/style.css?v=20261216234238">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -154,7 +154,20 @@
 
   <div id="adminModal" class="auth-gate settings-modal is-hidden">
     <div class="auth-box settings-box">
-      <div class="auth-logo">Direct <span>Sources</span></div>
+      <div class="auth-logo">Ad<span>min</span></div>
+      <section class="admin-section">
+        <h3 class="admin-heading">Accounts</h3>
+        <p class="auth-tag">Only people you add here can log in. Give them the username and password you set; they can change the password in Settings.</p>
+        <form id="adminAccountForm" class="admin-account-form" autocomplete="off">
+          <input id="adminNewUser" type="text" placeholder="Username" autocomplete="off" required>
+          <input id="adminNewPass" type="text" placeholder="Password (6+ characters)" autocomplete="off" required>
+          <button type="submit" id="adminCreateBtn">Create account</button>
+        </form>
+        <p id="adminAccountMessage" class="auth-error" hidden></p>
+        <div class="admin-list" id="adminAccountList"></div>
+        <p class="settings-note" id="adminLegacyNote" hidden></p>
+      </section>
+      <h3 class="admin-heading">Direct sources</h3>
       <p class="auth-tag">For a licensed movie no server has, add your own source: a video file link, a YouTube/Vimeo/archive.org link, or another site's embed code. It shows up as a "Direct" option for everyone.</p>
       <div class="admin-search">
         <input id="adminMovieSearch" type="search" placeholder="Search for a movie…" autocomplete="off">
@@ -223,7 +236,7 @@
         <div class="profile-dropdown" id="profileDropdown" hidden>
           <button type="button" id="openSettingsBtn">Settings</button>
           <button type="button" id="openJoinRoomBtn">Watch together</button>
-          <button type="button" id="openAdminBtn" hidden>Direct sources</button>
+          <button type="button" id="openAdminBtn" hidden>Admin</button>
           <a href="#" id="logoutLink">Log out</a>
         </div>
       </div>
@@ -467,7 +480,8 @@
 
   <footer><a class="brand" href="/">We<span>Flix</span></a><p>© <span id="year"></span> WeFlix. Catalog data from TMDB and AniList.</p></footer>
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, writeBatch, deleteField, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
@@ -480,6 +494,36 @@
     try{
       const app = initializeApp(firebaseConfig);
       const db = initializeFirestore(app,{ignoreUndefinedProperties:true});
+      // ---- Logins: Firebase Authentication ----
+      // Passwords live in Firebase Authentication (stored hashed, checked on Google's side; no
+      // browser ever downloads them). Each account has:
+      //   accounts/{uid}   {username, email, admin}  — who this login is; only the admin creates these
+      //   logins/{name}    {email, uid}               — lowercased username -> login email, so people
+      //                                                  sign in with their username
+      // The login email is internal (nobody uses it). Accounts from the old plain-text list
+      // (config/passwords) move over automatically the first time that person logs in.
+      const auth = getAuth(app);
+      const LOGIN_DOMAIN = "users.weflix.co.uk";
+      const nameKey = name => String(name||"").trim().toLowerCase();
+      const emailSlug = name => nameKey(name).replace(/[^a-z0-9._-]/g,"-").replace(/\.{2,}/g,".").replace(/^[.-]+|[.-]+$/g,"") || "user";
+      async function legacyAccounts(){
+        try{ const snap = await getDoc(doc(db,"config","passwords")); return snap.exists() ? snap.data() : {}; }catch(e){ return {}; }
+      }
+      async function accountFor(user){
+        const snap = await getDoc(doc(db,"accounts",user.uid));
+        return snap.exists() ? {uid:user.uid, email:user.email, ...snap.data()} : null;
+      }
+      window.__weflixAuthState = new Promise(resolve => {
+        let settled = false;
+        const done = value => { if(!settled){ settled = true; resolve(value); } };
+        const off = onAuthStateChanged(auth, async user => {
+          off();
+          if(!user) return done(null);
+          try{ done(await accountFor(user) || {uid:user.uid, email:user.email, username:null}); }
+          catch(e){ done(undefined); } // couldn't tell (offline?)
+        });
+        setTimeout(() => done(undefined), 10000);
+      });
       window.weflixSession = {
         async claim(username, deviceId){
           await setDoc(doc(db,"sessions",username),{deviceId, ts: Date.now()});
@@ -495,13 +539,84 @@
         }
       };
       window.weflixAuth = {
-        async getPasswordOverrides(){
-          const snap = await getDoc(doc(db,"config","passwords"));
-          return snap.exists() ? snap.data() : {};
+        // Sign in with a username. Not moved over yet? Check the old list once, then create the
+        // secure login with the same password (only while that old list still exists).
+        async signIn(typed, password, adminName){
+          const key = nameKey(typed);
+          let login = null;
+          try{ const snap = await getDoc(doc(db,"logins",key)); if(snap.exists()) login = snap.data(); }catch(e){}
+          if(login && login.email){
+            const cred = await signInWithEmailAndPassword(auth, login.email, password);
+            const who = await accountFor(cred.user);
+            if(!who || !who.username){ await signOut(auth); throw {code:"weflix/no-access"}; }
+            return who;
+          }
+          const legacy = await legacyAccounts();
+          const canonical = Object.keys(legacy).find(name => name.toLowerCase() === key);
+          if(!canonical || legacy[canonical] !== password) throw {code:"auth/invalid-credential"};
+          const email = emailSlug(canonical) + "@" + LOGIN_DOMAIN;
+          let cred;
+          try{ cred = await createUserWithEmailAndPassword(auth, email, password); }
+          catch(e){ if(e && e.code === "auth/email-already-in-use") cred = await signInWithEmailAndPassword(auth, email, password); else throw e; }
+          if(!(await getDoc(doc(db,"accounts",cred.user.uid))).exists())
+            await setDoc(doc(db,"accounts",cred.user.uid), {username:canonical, email, admin:canonical === adminName, createdAt:Date.now()});
+          await setDoc(doc(db,"logins",key), {email, uid:cred.user.uid});
+          return await accountFor(cred.user);
         },
-        async setPasswordOverride(username, newPassword){
-          await setDoc(doc(db,"config","passwords"),{[username]: newPassword},{merge:true});
-        }
+        async signOut(){ try{ await signOut(auth); }catch(e){} },
+        async verifyPassword(password){
+          const user = auth.currentUser;
+          if(!user) return false;
+          try{ await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password)); return true; }catch(e){ return false; }
+        },
+        async changePassword(current, next){
+          const user = auth.currentUser;
+          if(!user) throw {code:"weflix/signed-out"};
+          await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+          await updatePassword(user, next);
+        },
+        // canonical username for something typed (friend requests), or null
+        async lookupUser(typed){
+          const key = nameKey(typed);
+          try{
+            const snap = await getDoc(doc(db,"logins",key));
+            if(snap.exists()){ const acct = await getDoc(doc(db,"accounts",snap.data().uid)); if(acct.exists() && acct.data().username) return acct.data().username; }
+          }catch(e){}
+          const legacy = await legacyAccounts();
+          return Object.keys(legacy).find(name => name.toLowerCase() === key) || null;
+        },
+        async nameTaken(name){
+          try{ const snap = await getDoc(doc(db,"logins",nameKey(name))); if(snap.exists() && (!auth.currentUser || snap.data().uid !== auth.currentUser.uid)) return true; }catch(e){}
+          const legacy = await legacyAccounts();
+          return Object.keys(legacy).some(key => key.toLowerCase() === nameKey(name));
+        },
+        // ---- admin ----
+        async createAccount(username, password){
+          // a second Firebase app, so creating someone doesn't sign the admin out
+          const second = getApps().find(a => a.name === "weflix-create") || initializeApp(firebaseConfig, "weflix-create");
+          const secondAuth = getAuth(second);
+          const email = emailSlug(username) + "-" + Math.random().toString(36).slice(2,8) + "@" + LOGIN_DOMAIN;
+          const cred = await createUserWithEmailAndPassword(secondAuth, email, password);
+          try{
+            await setDoc(doc(db,"accounts",cred.user.uid), {username, email, admin:false, createdAt:Date.now()});
+            await setDoc(doc(db,"logins",nameKey(username)), {email, uid:cred.user.uid});
+          }finally{ await signOut(secondAuth).catch(() => {}); }
+        },
+        async listAccounts(){
+          const snap = await getDocs(collection(db,"accounts"));
+          return snap.docs.map(d => ({uid:d.id, ...d.data()}));
+        },
+        async removeAccess(uid){
+          const acct = await getDoc(doc(db,"accounts",uid));
+          if(acct.exists() && acct.data().username){
+            const name = acct.data().username;
+            await deleteDoc(doc(db,"logins",nameKey(name))).catch(() => {});
+            await setDoc(doc(db,"sessions",name), {deviceId:"removed", ts:Date.now()}).catch(() => {});
+          }
+          await deleteDoc(doc(db,"accounts",uid));
+        },
+        async legacyCount(){ return Object.keys(await legacyAccounts()).length; },
+        getPasswordOverrides(){ return Promise.resolve({}); } // old name; nothing reads passwords any more
       };
       // Admin-managed direct video sources for titles no scraper server has (see script.js
       // ADMIN_USER). One doc, keyed by TMDB movie id, so every account's player picks up a
@@ -628,7 +743,17 @@
           }
           await commitAll(friendOps);
           step("Switching your login…");
-          await setDoc(doc(db,"config","passwords"),{[newName]:password,[oldName]:deleteField()},{merge:true});
+          const me = auth.currentUser;
+          if(me){
+            await setDoc(doc(db,"logins",nameKey(newName)),{email:me.email,uid:me.uid});
+            await setDoc(doc(db,"accounts",me.uid),{username:newName},{merge:true});
+            if(nameKey(newName)!==nameKey(oldName)) await deleteDoc(doc(db,"logins",nameKey(oldName))).catch(()=>{});
+          }
+          // and in the old list, while it still exists
+          try{
+            const legacy = await getDoc(doc(db,"config","passwords"));
+            if(legacy.exists() && legacy.data()[oldName]!==undefined) await setDoc(doc(db,"config","passwords"),{[newName]:legacy.data()[oldName],[oldName]:deleteField()},{merge:true});
+          }catch(e){}
           // from here on the new name is the real login, whatever happens next
           try{
             await setDoc(doc(db,"sessions",newName),{deviceId,ts:Date.now()});
@@ -697,9 +822,11 @@
       window.weflixAuth=null;
       window.weflixDirectSources=null;
     }
+    // who's signed in (null = nobody, undefined = couldn't tell) — known before anything reads data
+    try{ window.weflixSignedIn = window.__weflixAuthState ? await window.__weflixAuthState : undefined; }catch(e){ window.weflixSignedIn = undefined; }
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261216233343"></script>
+  <script src="/script.js?v=20261216234238"></script>
 </body>
 </html>
