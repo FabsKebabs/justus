@@ -4790,11 +4790,23 @@ function renderInfoOursMenu(){
   });
   infoOursMenu.replaceChildren(heading,...rows);
 }
+// the info panel clips its contents, so the menu floats above everything, pinned under the button
+function placeInfoOursMenu(){
+  const rect=infoOursBtn.getBoundingClientRect();
+  const width=Math.min(320,window.innerWidth-24);
+  infoOursMenu.style.width=width+"px";
+  infoOursMenu.style.left=Math.max(12,Math.min(rect.left,window.innerWidth-width-12))+"px";
+  const below=rect.bottom+8;
+  const height=infoOursMenu.offsetHeight||200;
+  infoOursMenu.style.top=(below+height>window.innerHeight-12?Math.max(12,rect.top-8-height):below)+"px";
+}
+window.addEventListener("resize",()=>{ if(infoOursMenu&&!infoOursMenu.hidden) placeInfoOursMenu(); });
+document.querySelector("#infoModal")?.addEventListener("scroll",()=>{ if(infoOursMenu&&!infoOursMenu.hidden) placeInfoOursMenu(); },true);
 if(infoOursBtn){
   infoOursBtn.addEventListener("click",event=>{
     event.stopPropagation();
     infoOursMenu.hidden=!infoOursMenu.hidden;
-    if(!infoOursMenu.hidden) renderInfoOursMenu();
+    if(!infoOursMenu.hidden){ renderInfoOursMenu(); placeInfoOursMenu(); }
   });
   document.addEventListener("click",event=>{
     if(!infoOursMenu.hidden&&!infoOursMenu.contains(event.target)&&event.target!==infoOursBtn) infoOursMenu.hidden=true;
