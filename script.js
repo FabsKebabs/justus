@@ -3112,7 +3112,7 @@ function publishPlayback(pos,paused,discontinuity){
   if(discontinuity) room.publishSeq++;
   const key=roomKeyFor(activeItem,currentSelection());
   room.published={key,pos,paused,at:now};
-  window.weflixRooms.update(room.code,{playback:{key,pos:pos==null?null:Math.round(pos*10)/10,paused,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+  window.weflixRooms.update(room.code,{playback:{key,pos:pos==null?null:Math.round(pos*10)/10,paused,browsing:false,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
 }
 // called whenever this device starts a title or changes episode
 function roomAfterLocalNav(){
