@@ -541,3 +541,6 @@ footer p{font-size:11px;color:#777b88}
   .player-modal.in-room .room-messages{flex:1;max-height:none;min-height:0}
   .player-modal.in-room .room-chat-form{flex-shrink:0}
 }
+.room-countdown.is-cue{inset:auto 0 0 0;height:auto;padding:14px 12px 16px;flex-direction:row;gap:14px;background:linear-gradient(0deg,#000000d9,#00000000)}
+.room-countdown.is-cue span{font-size:44px}
+.room-countdown.is-cue small{font-size:15px}

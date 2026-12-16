@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216022645">
+  <link rel="stylesheet" href="style.css?v=20261216023803">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -385,7 +385,7 @@
           return onSnapshot(collection(db,"rooms",code,"members"), snap=>{
             const out={};
             snap.forEach(d=>{ out[d.id]=d.data(); });
-            onChange(out);
+            onChange(out, snap.metadata.fromCache);
           }, ()=>{});
         },
         sendMessage(code, message){ return addDoc(collection(db,"rooms",code,"messages"), message); },
@@ -406,6 +406,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216022645"></script>
+  <script src="script.js?v=20261216023803"></script>
 </body>
 </html>

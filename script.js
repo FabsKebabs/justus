@@ -2729,8 +2729,24 @@ const ROOM_MEMBER_INTERVAL=5000;   // how often each person's position is shared
 const ROOM_HOST_INTERVAL=4000;     // how often the host re-sends playback while playing
 const ROOM_HEARTBEAT=15000;
 const ROOM_ONLINE_WINDOW=40000;
-const ROOM_DRIFT_LIMIT=6;          // seconds out of sync before a guest is pulled back in line
-const ROOM_RELOAD_COOLDOWN=20000;  // minimum gap between automatic catch-ups
+const ROOM_DRIFT_LIMIT=4;          // seconds out of sync before a guest is pulled back in line
+const ROOM_RELOAD_COOLDOWN=15000;  // minimum gap between automatic catch-ups
+const ROOM_HOST_GONE_GRACE=15000;  // host closed the room page: wait this long before someone takes over
+const ROOM_HOST_SILENT_LIMIT=180000; // host's device stopped responding entirely for this long
+const ROOM_LOAD_DELAY_KEY="weflix.room.loaddelay.v1";
+const ROOM_AUTOPLAY_KEY="weflix.room.autoplay.v1";
+const ROOM_CUE_LEAD=6;              // seconds of head start when the guest has to tap play
+function savedAutoplay(){
+  try{ const value=localStorage.getItem(ROOM_AUTOPLAY_KEY); return value==="yes"?true:value==="no"?false:null; }catch{ return null; }
+}
+function rememberAutoplay(works){
+  if(!room) return;
+  room.autoplay=works;
+  try{ localStorage.setItem(ROOM_AUTOPLAY_KEY,works?"yes":"no"); }catch{}
+}
+function savedLoadDelay(){
+  try{ const value=Number(localStorage.getItem(ROOM_LOAD_DELAY_KEY)); return Number.isFinite(value)&&value>=0&&value<=15?value:3; }catch{ return 3; }
+}
 let room=null;
 let pendingRoomCode=(pageUrl.searchParams.get("room")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
 const watchTogetherBtn=document.querySelector("#watchTogetherBtn");
@@ -2919,7 +2935,8 @@ async function enterRoom(code,isHost){
     code,user,isHost:Boolean(isHost),data:null,members:{},memberSeen:{},messages:[],systemLines:[],unsubs:[],
     joinedAt:now,myKey:key,myState:null,lastMemberWrite:0,lastPaused:null,
     published:null,publishSeq:1,playbackAt:now,playbackSeq:null,handledSyncSeq:null,
-    guestLoaded:false,lastGuestLoad:0,loadTarget:null,loadCalibrated:true,loadDelay:3,lastFollow:0,followKey:"",
+    guestLoaded:false,lastGuestLoad:0,loadTarget:null,loadCalibrated:true,loadDelay:savedLoadDelay(),
+    autoplay:savedAutoplay(),cueAt:0,cueTimer:null,startedSinceLoad:false,lastFollow:0,followKey:"",
     holdReason:"",tapHintShown:false,hintLockUntil:0,heartbeat:null,ticker:null,memberChips:{},claimingHost:false,firstMembers:true
   };
   showRoomPanel(code);
@@ -2940,6 +2957,7 @@ async function leaveRoom(){
   left.unsubs.forEach(unsubscribe=>{ try{ unsubscribe(); }catch{} });
   clearInterval(left.heartbeat);
   clearInterval(left.ticker);
+  clearInterval(left.cueTimer);
   hideRoomPanel();
   // a guest whose player was on hold gets it back where they were
   if(!left.isHost&&!left.guestLoaded&&activeItem&&modal.classList.contains("open")){
@@ -3003,7 +3021,7 @@ function onRoomData(data){
   renderRoomMembers();
   renderRoomMessages();
 }
-function onRoomMembers(members){
+function onRoomMembers(members,fromCache){
   if(!room) return;
   const before=room.members;
   const now=Date.now();
@@ -3017,8 +3035,11 @@ function onRoomMembers(members){
     if(previous&&!previous.leftAt&&member.leftAt&&!(room.data&&room.data.kicked[member.user])) addRoomSystemLine(member.user+" left the room.");
   });
   room.firstMembers=false;
-  // if the host has gone, the longest-standing person still here takes over
-  if(room.data&&!memberOnline(members[room.data.host])){
+  // Only take over when the host has really gone: they closed the room/page (and didn't come
+  // back within a few seconds) or their device has been silent for minutes. A host who just
+  // switched apps to send the invite link (their phone pauses the tab) keeps the room.
+  // Never decide from this device's partial local copy of the member list.
+  if(!fromCache&&room.data&&hostHasGone(members[room.data.host])){
     const successor=Object.values(members).filter(member=>memberOnline(member)&&!room.data.kicked[member.user]).sort((a,b)=>(a.joinedAt||0)-(b.joinedAt||0))[0];
     if(successor&&successor.user===room.user&&window.weflixRooms&&room.data.host!==room.user&&!room.claimingHost){
       room.claimingHost=true;
@@ -3029,6 +3050,21 @@ function onRoomMembers(members){
   }
   renderRoomMembers();
 }
+
+function hostHasGone(host){
+  if(!room||Date.now()-room.joinedAt<ROOM_HOST_GONE_GRACE) return false;
+  if(!host) return false;
+  const now=Date.now();
+  if(host.leftAt&&now-host.leftAt>ROOM_HOST_GONE_GRACE&&(host.seen||0)<=host.leftAt) return true;
+  return now-(host.seen||0)>ROOM_HOST_SILENT_LIMIT;
+}
+// when a backgrounded tab comes back, say "still here" straight away
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="visible"&&room&&window.weflixRooms){
+    window.weflixRooms.setMember(room.code,room.user,{seen:Date.now(),leftAt:null}).catch(()=>{});
+    guestTick();
+  }
+});
 
 // ---- host: publish what the host's player is doing ----
 function publishPlayback(pos,paused,discontinuity){
@@ -3068,16 +3104,25 @@ function roomReportState(message){
   const now=Date.now();
   const firstAfterLoad=!room.isHost&&room.loadTarget!=null&&!paused;
   room.myState={pos,paused,at:now};
+  if(!room.isHost&&!paused&&!room.startedSinceLoad&&room.guestLoaded){
+    room.startedSinceLoad=true;
+    // started on its own within a few seconds of loading → this device can auto-start
+    if(!room.cueAt&&now-room.lastGuestLoad<7000&&room.autoplay!==true) rememberAutoplay(true);
+    // started well before the countdown finished, without anyone tapping → it auto-starts after all
+    if(room.cueAt&&now<room.cueAt-2500&&now-room.lastGuestLoad<9000) rememberAutoplay(true);
+    stopCue();
+  }
   // guests: learn how long this device's player takes to start, so catch-ups land on time
   if(firstAfterLoad){
     const pb=hostPlayback();
     if(pb&&!pb.paused&&Math.abs(pos-room.loadTarget)<8){
       const behind=pb.pos-pos;
       room.loadDelay=Math.min(15,Math.max(0,room.loadDelay+behind*0.7));
+      try{ localStorage.setItem(ROOM_LOAD_DELAY_KEY,room.loadDelay.toFixed(2)); }catch{}
     }
     room.loadTarget=null;
   }
-  if(!room.isHost&&!paused){ room.tapHintShown=false; if(room.holdReason==="starting") hideRoomOverlay(); }
+  if(!room.isHost&&!paused){ room.tapHintShown=false; if(room.holdReason==="starting"||room.holdReason==="cue") hideRoomOverlay(); }
   const pausedChanged=room.lastPaused!==null&&paused!==room.lastPaused;
   room.lastPaused=paused;
   if(room.isHost){
@@ -3109,6 +3154,7 @@ function reloadPlayerAt(seconds){
 function showRoomOverlay(icon,text,reason){
   if(!room) return;
   room.holdReason=reason;
+  roomOverlay.classList.remove("is-cue");
   roomOverlayIcon.textContent=icon;
   roomOverlayText.textContent=text;
   roomOverlay.classList.toggle("is-solid",reason!=="starting");
@@ -3116,13 +3162,14 @@ function showRoomOverlay(icon,text,reason){
 }
 function hideRoomOverlay(){
   roomOverlay.hidden=true;
-  roomOverlay.classList.remove("is-solid");
+  roomOverlay.classList.remove("is-solid","is-cue");
   if(room) room.holdReason="";
 }
 // put the guest's player on hold (it can't be paused from outside, so it's unloaded)
 function holdGuestPlayer(reason,pos){
   if(!room||room.isHost) return;
   if(frame.src&&frame.src!=="about:blank") frame.src="about:blank";
+  stopCue();
   room.guestLoaded=false;
   room.loadTarget=null;
   hideLoadingSpinner();
@@ -3132,14 +3179,53 @@ function holdGuestPlayer(reason,pos){
   else if(reason==="joining") showRoomOverlay("👥","Joining "+host+"…",reason);
   else showRoomOverlay("⏳","Waiting for "+host+" to press play",reason);
 }
-function loadGuestAt(pos,why){
+function stopCue(){
+  if(!room) return;
+  clearInterval(room.cueTimer);
+  room.cueTimer=null;
+  room.cueAt=0;
+  if(room.holdReason==="cue") hideRoomOverlay();
+}
+function runCue(){
+  if(!room||!room.cueAt) return;
+  const left=(room.cueAt-Date.now())/1000;
+  if(left>0.15){
+    roomOverlayIcon.textContent=String(Math.ceil(left));
+    roomOverlayText.textContent="Tap ▶ in the player when this hits 0";
+  }else{
+    roomOverlayIcon.textContent="▶";
+    roomOverlayText.textContent="Tap play now!";
+  }
+}
+// load the guest's player at the host's spot. If this device's player starts by itself, aim
+// for where the host will be once it has loaded. If it needs a tap, load a few seconds ahead
+// and count down to the exact moment the host reaches that spot.
+function loadGuestAt(hostPos,why){
   if(!room||room.isHost||!activeItem) return;
-  const target=Math.max(0,pos);
+  stopCue();
+  const needsTap=room.autoplay===false;
+  const lead=needsTap?Math.max(ROOM_CUE_LEAD,room.loadDelay+3):room.loadDelay;
+  const target=Math.max(0,hostPos+lead);
   room.guestLoaded=true;
+  room.startedSinceLoad=false;
   room.lastGuestLoad=Date.now();
-  room.loadTarget=target;
+  room.loadTarget=needsTap?null:target;
   room.tapHintShown=false;
   reloadPlayerAt(target);
+  if(needsTap){
+    room.cueAt=Date.now()+(target-hostPos)*1000;
+    room.holdReason="cue";
+    roomOverlay.classList.remove("is-solid");
+    roomOverlay.classList.add("is-cue");
+    roomOverlay.hidden=false;
+    runCue();
+    room.cueTimer=setInterval(()=>{
+      if(!room||!room.cueAt) return;
+      runCue();
+      if(Date.now()>room.cueAt+4000) stopCue();
+    },150);
+    return;
+  }
   showRoomOverlay("▶",why==="drift"?"Catching up with "+room.data.host+"…":"Starting with "+room.data.host+" at "+formatClock(target)+"…","starting");
   setTimeout(()=>{ if(room&&room.holdReason==="starting") hideRoomOverlay(); },2500);
 }
@@ -3167,7 +3253,7 @@ function guestTick(){
     return;
   }
   // 3. host is playing
-  const target=pb.pos+room.loadDelay;
+  const target=pb.pos;
   if(!room.guestLoaded){ room.playbackSeq=pb.seq; room.handledSyncSeq=data.syncSeq; loadGuestAt(target,"start"); return; }
   if(room.handledSyncSeq==null) room.handledSyncSeq=data.syncSeq;
   if(data.syncSeq!==room.handledSyncSeq){ room.handledSyncSeq=data.syncSeq; room.playbackSeq=pb.seq; loadGuestAt(target,"sync"); return; }
@@ -3175,10 +3261,14 @@ function guestTick(){
   const hostJumped=room.playbackSeq!==pb.seq;
   room.playbackSeq=pb.seq;
   if(mine==null||!room.myState||room.myState.at<room.lastGuestLoad){
-    // loaded but the player hasn't started — usually the browser wants a tap first
-    if(now-room.lastGuestLoad>9000&&!room.tapHintShown){
+    // loaded but not playing. If it was meant to start by itself and didn't, this device
+    // needs a tap: remember that and reload a few seconds ahead with a tap countdown.
+    if(!room.cueAt&&room.autoplay!==false&&now-room.lastGuestLoad>7000){
+      rememberAutoplay(false);
+      loadGuestAt(target,"cue");
+    }else if(room.autoplay===false&&!room.cueAt&&now-room.lastGuestLoad>20000&&!room.tapHintShown){
       room.tapHintShown=true;
-      showRoomHint("If the video hasn't started, tap ▶ in the player once — it'll stay in sync after that.",15000);
+      showRoomHint("Missed the countdown? Tap “Re-sync me” for another go.",12000);
     }
     return;
   }
@@ -3192,7 +3282,7 @@ function guestResyncNow(){
   const pb=hostPlayback();
   if(!pb){ showRoomHint(room.data?room.data.host+" hasn't pressed play yet.":"Waiting for the host."); return; }
   if(pb.paused){ holdGuestPlayer("paused",pb.pos); return; }
-  loadGuestAt(pb.pos+room.loadDelay,"sync");
+  loadGuestAt(pb.pos,"sync");
 }
 
 // ---- host controls ----
@@ -3275,7 +3365,7 @@ function renderRoomMembers(){
   const myKey=roomKeyFor(activeItem,currentSelection());
   const pb=hostPlayback();
   const people=Object.values(room.members)
-    .filter(member=>member&&member.user&&(member.user===room.user||memberOnline(member))&&!data.kicked[member.user])
+    .filter(member=>member&&member.user&&(member.user===room.user||memberOnline(member)||(member.user===hostName&&!member.leftAt))&&!data.kicked[member.user])
     .sort((a,b)=>(a.user===hostName?-1:b.user===hostName?1:(a.joinedAt||0)-(b.joinedAt||0)));
   const present=new Set();
   people.forEach(member=>{
