@@ -2737,7 +2737,7 @@ const ROOM_HOST_GONE_GRACE=15000;  // host closed the room page: wait this long 
 const ROOM_HOST_SILENT_LIMIT=180000; // host's device stopped responding entirely for this long
 const ROOM_LOAD_DELAY_KEY="weflix.room.loaddelay.v1";
 const ROOM_AUTOPLAY_KEY="weflix.room.autoplay.v1";
-const ROOM_CUE_LEAD=6;              // seconds of head start when the guest has to tap play
+const ROOM_CUE_LEAD=4;              // seconds of head start when the guest has to tap play
 function savedAutoplay(){
   try{ const value=localStorage.getItem(ROOM_AUTOPLAY_KEY); return value==="yes"?true:value==="no"?false:null; }catch{ return null; }
 }
@@ -3301,14 +3301,27 @@ function guestTick(){
   const target=pb.pos;
   if(!room.guestLoaded){ room.playbackSeq=pb.seq; room.handledSyncSeq=data.syncSeq; loadGuestAt(target,"start"); return; }
   if(room.handledSyncSeq==null) room.handledSyncSeq=data.syncSeq;
-  if(data.syncSeq!==room.handledSyncSeq){ room.handledSyncSeq=data.syncSeq; room.playbackSeq=pb.seq; loadGuestAt(target,"sync"); return; }
+  if(data.syncSeq!==room.handledSyncSeq){
+    room.handledSyncSeq=data.syncSeq;
+    room.playbackSeq=pb.seq;
+    const mine=myPosition();
+    // Only force a full reload when paused, not yet playing, or clearly drifted — otherwise this
+    // button was just interrupting someone who was already fine.
+    if(mine==null||!room.myState||room.myState.paused||Math.abs(mine-target)>2.5){
+      loadGuestAt(target,"sync");
+    }else{
+      showRoomOverlay("▶","Synced with "+(room.data.host||"host"),"starting");
+      setTimeout(()=>{ if(room&&room.holdReason==="starting") hideRoomOverlay(); },1400);
+    }
+    return;
+  }
   const mine=myPosition();
   const hostJumped=room.playbackSeq!==pb.seq;
   room.playbackSeq=pb.seq;
   if(mine==null||!room.myState||room.myState.at<room.lastGuestLoad){
     // loaded but not playing. If it was meant to start by itself and didn't, this device
     // needs a tap: remember that and reload a few seconds ahead with a tap countdown.
-    if(!room.cueAt&&room.autoplay!==false&&now-room.lastGuestLoad>7000){
+    if(!room.cueAt&&room.autoplay!==false&&now-room.lastGuestLoad>9000){
       rememberAutoplay(false);
       loadGuestAt(target,"cue");
     }else if(room.autoplay===false&&!room.cueAt&&now-room.lastGuestLoad>20000&&!room.tapHintShown){
