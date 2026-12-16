@@ -4013,6 +4013,7 @@ async function startSocial(user){
   social.unsubs.push(window.weflixSocial.watchFriends(user,onFriendsChanged));
 }
 function stopSocial(){
+  try{ stopChat(); }catch{}
   social.unsubs.forEach(stop=>{ try{ stop(); }catch{} });
   Object.values(social.pairUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
   Object.values(social.profileUnsubs).forEach(stop=>{ try{ stop(); }catch{} });
@@ -4069,6 +4070,7 @@ function onFriendsChanged(raw){
     });
   });
   markSocialReady();
+  syncChatSubscriptions();
   updateFriendsBadge();
   renderSocialViews();
   refreshInfoOursButton();
@@ -4580,6 +4582,7 @@ function renderFriendsPage(){
     const actions=document.createElement("div"); actions.className="friend-actions";
     actions.append(
       socialButton("Our List","is-primary",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); }),
+      socialButton("💬 Message","",()=>openChat(name)),
       confirmButton("Remove","Remove friend?",()=>removeFriend(name))
     );
     card.append(makeFriendAvatar(name,"avatar-lg"),text,actions);
@@ -4725,7 +4728,7 @@ function refreshInfoOursButton(){
 function renderInfoOursMenu(){
   if(!infoItem) return;
   const key=watchlistKey(infoItem);
-  const heading=document.createElement("p"); heading.className="ours-menu-title"; heading.textContent="Our List with…";
+  const heading=document.createElement("p"); heading.className="ours-menu-title"; heading.textContent="Our List / send to…";
   const rows=friendNames().map(name=>{
     const entry=ourListFor(name)[key];
     const row=document.createElement("div"); row.className="ours-menu-row";
@@ -4744,6 +4747,14 @@ function renderInfoOursMenu(){
       }else actions.append(socialButton("✓ Watched","",()=>ourListSetWatched(name,infoItem,true,true)));
       actions.append(socialButton("✕","is-ghost",()=>ourListRemove(name,key)));
     }
+    const send=socialButton("💬","is-ghost",async button=>{
+      button.disabled=true;
+      const ok=await shareTitleWith(name,infoItem);
+      button.textContent=ok?"✓ Sent":"✕";
+      setTimeout(()=>{ button.textContent="💬"; button.disabled=false; },1800);
+    });
+    send.title="Send this to "+name+" in Messages";
+    actions.prepend(send);
     row.append(label,actions);
     return row;
   });
@@ -4817,3 +4828,314 @@ if(changeUsernameForm) changeUsernameForm.addEventListener("submit",async event=
   }
 });
 
+// =====================================================================
+// Messages with friends
+// ---------------------------------------------------------------------
+// users/pair__{a}__{b}/messages/{id}  {from, ts, kind: text|title|room, text?, item?, code?}
+// users/{me}/chatmeta/{friend}        {lastRead}
+// =====================================================================
+const CHAT_PAGE=60;
+const chat={unsubs:{},metaUnsub:null,messages:{},lastRead:{},openWith:null,started:false,notified:{}};
+const chatToggle=document.querySelector("#chatToggle");
+const chatBadge=document.querySelector("#chatBadge");
+const chatDock=document.querySelector("#chatDock");
+const chatListEl=document.querySelector("#chatList");
+const chatConvoEl=document.querySelector("#chatConvo");
+const chatMessagesEl=document.querySelector("#chatMessages");
+const chatTitleEl=document.querySelector("#chatTitle");
+const chatBackBtn=document.querySelector("#chatBack");
+const chatForm=document.querySelector("#chatForm");
+const chatInput=document.querySelector("#chatInput");
+const chatInviteBtn=document.querySelector("#chatInviteBtn");
+
+function sanitizeChatMessage(raw,id){
+  if(!raw||typeof raw!=="object") return null;
+  const from=cleanUsername(raw.from);
+  const ts=Number(raw.ts)||0;
+  if(!from||!ts) return null;
+  const message={id,from,ts,kind:"text"};
+  if(raw.kind==="title"){
+    const item=sanitizeRoomItem(raw.item);
+    if(!item) return null;
+    message.kind="title"; message.item=item;
+    message.text=String(raw.text||"").slice(0,300);
+  }else if(raw.kind==="room"){
+    const code=String(raw.code||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6);
+    if(code.length!==6) return null;
+    message.kind="room"; message.code=code;
+    message.title=String(raw.title||"").slice(0,120);
+  }else{
+    const text=String(raw.text||"").slice(0,1000);
+    if(!text.trim()) return null;
+    message.text=text;
+  }
+  return message;
+}
+// called from the friends module whenever the friend list changes
+function syncChatSubscriptions(){
+  if(!social.user||!window.weflixSocial||!window.weflixSocial.watchChat) return;
+  if(!chat.metaUnsub){
+    chat.metaUnsub=window.weflixSocial.watchChatMeta(social.user,meta=>{
+      chat.lastRead={};
+      Object.entries(meta||{}).forEach(([friend,data])=>{ const name=cleanUsername(friend); if(name) chat.lastRead[name]=Number(data&&data.lastRead)||0; });
+      renderChat();
+    });
+  }
+  const friends=new Set(friendNames());
+  Object.keys(chat.unsubs).forEach(friend=>{ if(!friends.has(friend)){ try{ chat.unsubs[friend](); }catch{} delete chat.unsubs[friend]; delete chat.messages[friend]; } });
+  friends.forEach(friend=>{
+    if(chat.unsubs[friend]) return;
+    let first=true;
+    chat.unsubs[friend]=window.weflixSocial.watchChat(pairIdFor(social.user,friend),CHAT_PAGE,raw=>{
+      const before=chat.messages[friend]||[];
+      const list=raw.map(([id,data])=>sanitizeChatMessage(data,id)).filter(Boolean).sort((a,b)=>a.ts-b.ts);
+      chat.messages[friend]=list;
+      // new message from them while you're not looking at this chat → pop-up
+      if(!first){
+        const knownIds=new Set(before.map(message=>message.id));
+        const fresh=list.filter(message=>!knownIds.has(message.id)&&message.from===friend);
+        const visible=chat.openWith===friend&&!chatDock.hidden&&document.visibilityState==="visible";
+        if(fresh.length&&!visible) notifyChat(friend,fresh[fresh.length-1]);
+      }
+      first=false;
+      if(chat.openWith===friend&&!chatDock.hidden) markChatRead(friend);
+      renderChat();
+    });
+  });
+  if(chatToggle) chatToggle.hidden=!friends.size;
+  renderChat();
+}
+function stopChat(){
+  Object.values(chat.unsubs).forEach(stop=>{ try{ stop(); }catch{} });
+  if(chat.metaUnsub){ try{ chat.metaUnsub(); }catch{} }
+  Object.values(chat.theirReadUnsubs||{}).forEach(stop=>{ try{ stop(); }catch{} });
+  Object.assign(chat,{unsubs:{},metaUnsub:null,messages:{},lastRead:{},openWith:null,notified:{},theirRead:{},theirReadUnsubs:{}});
+  if(chatDock) chatDock.hidden=true;
+  if(chatToggle) chatToggle.hidden=true;
+  updateChatBadge();
+}
+function unreadFrom(friend){
+  const lastRead=chat.lastRead[friend]||0;
+  return (chat.messages[friend]||[]).filter(message=>message.from===friend&&message.ts>lastRead).length;
+}
+function updateChatBadge(){
+  if(!chatBadge) return;
+  const total=friendNames().reduce((sum,friend)=>sum+unreadFrom(friend),0);
+  chatBadge.hidden=!total;
+  chatBadge.textContent=total>9?"9+":String(total||"");
+}
+function markChatRead(friend){
+  const list=chat.messages[friend]||[];
+  const latest=list.length?list[list.length-1].ts:0;
+  if(!latest||(chat.lastRead[friend]||0)>=latest) return;
+  chat.lastRead[friend]=latest;
+  window.weflixSocial.setChatRead(social.user,friend,latest).catch(()=>{});
+  updateChatBadge();
+}
+function previewText(message){
+  if(!message) return "Say hi 👋";
+  const prefix=message.from===social.user?"You: ":"";
+  if(message.kind==="title") return prefix+"🎬 "+message.item.title;
+  if(message.kind==="room") return prefix+"👥 Watch-together invite";
+  return prefix+message.text;
+}
+function chatTime(ts){
+  const date=new Date(ts), now=new Date();
+  const sameDay=date.toDateString()===now.toDateString();
+  return sameDay?date.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}):date.toLocaleDateString([], {day:"numeric",month:"short"});
+}
+
+// ---- sending ----
+async function sendChat(friend,payload){
+  if(!social.user||!isFriend(friend)) return false;
+  try{
+    await window.weflixSocial.sendChat(pairIdFor(social.user,friend),{from:social.user,ts:Date.now(),...payload});
+    return true;
+  }catch{ return false; }
+}
+function shareTitleWith(friend,item){
+  const clean=sanitizeRoomItem(cleanRoomItem(item));
+  if(!clean) return Promise.resolve(false);
+  return sendChat(friend,{kind:"title",item:clean});
+}
+
+// ---- drawing ----
+function renderChat(){
+  updateChatBadge();
+  if(!chatDock||chatDock.hidden) return;
+  if(chat.openWith&&isFriend(chat.openWith)) renderConversation(chat.openWith);
+  else renderChatList();
+}
+function renderChatList(){
+  chat.openWith=null;
+  chatConvoEl.hidden=true;
+  chatListEl.hidden=false;
+  chatBackBtn.hidden=true;
+  chatTitleEl.textContent="Messages";
+  const friends=friendNames().sort((a,b)=>{
+    const la=(chat.messages[a]||[]).slice(-1)[0], lb=(chat.messages[b]||[]).slice(-1)[0];
+    return (lb?lb.ts:0)-(la?la.ts:0)||a.localeCompare(b);
+  });
+  if(!friends.length){
+    const empty=document.createElement("p"); empty.className="chat-empty";
+    empty.textContent="Add friends on the Friends page to message them.";
+    chatListEl.replaceChildren(empty);
+    return;
+  }
+  chatListEl.replaceChildren(...friends.map(friend=>{
+    const last=(chat.messages[friend]||[]).slice(-1)[0];
+    const unread=unreadFrom(friend);
+    const row=document.createElement("button");
+    row.type="button";
+    row.className="chat-thread"+(unread?" is-unread":"");
+    const text=document.createElement("span"); text.className="chat-thread-text";
+    const name=document.createElement("strong"); name.textContent=friend;
+    const preview=document.createElement("small"); preview.textContent=previewText(last);
+    text.append(name,preview);
+    const side=document.createElement("span"); side.className="chat-thread-side";
+    const time=document.createElement("small"); time.textContent=last?chatTime(last.ts):"";
+    side.append(time);
+    if(unread){ const badge=document.createElement("span"); badge.className="chat-unread"; badge.textContent=String(unread); side.append(badge); }
+    row.append(makeFriendAvatar(friend,"avatar-sm"),text,side);
+    row.addEventListener("click",()=>openChat(friend));
+    return row;
+  }));
+}
+function renderConversation(friend){
+  chatListEl.hidden=true;
+  chatConvoEl.hidden=false;
+  chatBackBtn.hidden=false;
+  chatTitleEl.replaceChildren(makeFriendAvatar(friend,"avatar-xs"),document.createTextNode(" "+friend));
+  const presence=document.createElement("small"); presence.className="chat-presence"; presence.textContent=" · "+friendPresenceText(friend);
+  chatTitleEl.append(presence);
+  if(chatInviteBtn){
+    chatInviteBtn.hidden=!room;
+    chatInviteBtn.textContent=room?"👥 Invite to room "+room.code:"";
+  }
+  const list=chat.messages[friend]||[];
+  const nearBottom=chatMessagesEl.scrollHeight-chatMessagesEl.scrollTop-chatMessagesEl.clientHeight<60;
+  if(!list.length){
+    const empty=document.createElement("p"); empty.className="chat-empty";
+    empty.textContent="No messages yet — say hi, or send a title from its 👥 menu.";
+    chatMessagesEl.replaceChildren(empty);
+    return;
+  }
+  let lastDay="";
+  const nodes=[];
+  list.forEach(message=>{
+    const day=new Date(message.ts).toDateString();
+    if(day!==lastDay){
+      lastDay=day;
+      const divider=document.createElement("div"); divider.className="chat-day";
+      divider.textContent=day===new Date().toDateString()?"Today":new Date(message.ts).toLocaleDateString([], {weekday:"short",day:"numeric",month:"short"});
+      nodes.push(divider);
+    }
+    const mine=message.from===social.user;
+    const bubble=document.createElement("div");
+    bubble.className="chat-bubble"+(mine?" is-mine":"");
+    if(message.kind==="title"){
+      bubble.classList.add("is-card");
+      const card=document.createElement("button"); card.type="button"; card.className="chat-title-card";
+      const img=document.createElement("img"); img.alt=""; img.loading="lazy";
+      if(message.item.image) img.src=message.item.image; else img.hidden=true;
+      const info=document.createElement("span");
+      const title=document.createElement("strong"); title.textContent=message.item.title;
+      const meta=document.createElement("small"); meta.textContent=[message.item.type,message.item.year].filter(Boolean).join(" · ")+" · tap to open";
+      info.append(title,meta);
+      card.append(img,info);
+      card.addEventListener("click",()=>openInfo(message.item));
+      bubble.append(card);
+    }else if(message.kind==="room"){
+      bubble.classList.add("is-card");
+      const text=document.createElement("p");
+      text.textContent=(mine?"You invited "+friend:message.from+" invited you")+" to watch together"+(message.title?": "+message.title:"")+".";
+      bubble.append(text);
+      if(!mine){
+        const join=document.createElement("button"); join.type="button"; join.className="social-btn is-primary";
+        join.textContent="Join room "+message.code;
+        join.addEventListener("click",()=>{ closeChat(); joinRoom(message.code); });
+        bubble.append(join);
+      }
+    }else{
+      const text=document.createElement("p"); text.textContent=message.text;
+      bubble.append(text);
+    }
+    const time=document.createElement("small"); time.className="chat-time"; time.textContent=new Date(message.ts).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+    bubble.append(time);
+    nodes.push(bubble);
+  });
+  // "Seen" under your last message once they've read it
+  const lastMine=[...list].reverse().find(message=>message.from===social.user);
+  if(lastMine&&theirLastRead(friend)>=lastMine.ts){
+    const seen=document.createElement("small"); seen.className="chat-seen"; seen.textContent="Seen";
+    nodes.push(seen);
+  }
+  chatMessagesEl.replaceChildren(...nodes);
+  if(nearBottom||chat.justOpened){ chatMessagesEl.scrollTop=chatMessagesEl.scrollHeight; chat.justOpened=false; }
+}
+function theirLastRead(friend){ return (chat.theirRead&&chat.theirRead[friend])||0; }
+
+// ---- open / close ----
+function openChat(friend){
+  if(!chatDock) return;
+  chatDock.hidden=false;
+  document.body.classList.add("chat-open");
+  if(friend&&isFriend(friend)){
+    chat.openWith=friend;
+    chat.justOpened=true;
+    markChatRead(friend);
+    watchTheirRead(friend);
+    renderConversation(friend);
+    setTimeout(()=>chatInput.focus(),50);
+  }else renderChatList();
+  updateChatBadge();
+}
+function closeChat(){
+  if(!chatDock) return;
+  chatDock.hidden=true;
+  document.body.classList.remove("chat-open");
+  chat.openWith=null;
+}
+// whether they've seen your messages (their read marker)
+function watchTheirRead(friend){
+  chat.theirRead=chat.theirRead||{};
+  chat.theirReadUnsubs=chat.theirReadUnsubs||{};
+  if(chat.theirReadUnsubs[friend]) return;
+  chat.theirReadUnsubs[friend]=window.weflixSocial.watchChatRead(friend,social.user,value=>{
+    chat.theirRead[friend]=Number(value)||0;
+    if(chat.openWith===friend) renderConversation(friend);
+  });
+}
+function notifyChat(friend,message){
+  if(chat.notified[message.id]) return;
+  chat.notified[message.id]=true;
+  showSocialToast("💬 "+friend,previewText(message).slice(0,140),[
+    {label:"Reply",primary:true,run:()=>openChat(friend)},
+    {label:"Later"}
+  ]);
+}
+
+chatToggle?.addEventListener("click",()=>{ if(chatDock.hidden) openChat(); else closeChat(); });
+document.querySelector("#chatClose")?.addEventListener("click",closeChat);
+chatBackBtn?.addEventListener("click",()=>{ chat.openWith=null; renderChatList(); });
+chatForm?.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const friend=chat.openWith;
+  const text=chatInput.value.trim().slice(0,1000);
+  if(!friend||!text) return;
+  chatInput.value="";
+  chatInput.style.height="";
+  const ok=await sendChat(friend,{kind:"text",text});
+  if(!ok){ chatInput.value=text; showSocialToast("💬 Not sent","That message didn't send — check your connection.",[{label:"OK"}]); }
+});
+chatInput?.addEventListener("keydown",event=>{
+  if(event.key==="Enter"&&!event.shiftKey){ event.preventDefault(); chatForm.requestSubmit(); }
+});
+chatInput?.addEventListener("input",()=>{ chatInput.style.height=""; chatInput.style.height=Math.min(120,chatInput.scrollHeight)+"px"; });
+chatInviteBtn?.addEventListener("click",async()=>{
+  if(!room||!chat.openWith) return;
+  const title=room.data&&room.data.item?describeSelection(room.data.item,room.data.selection):"";
+  await sendChat(chat.openWith,{kind:"room",code:room.code,title});
+});
+document.addEventListener("keydown",event=>{ if(event.key==="Escape"&&chatDock&&!chatDock.hidden) closeChat(); });
+setInterval(()=>{ if(chatDock&&!chatDock.hidden) renderChat(); },60000);

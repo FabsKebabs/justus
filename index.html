@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216175008">
+  <link rel="stylesheet" href="style.css?v=20261216181413">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -101,6 +101,23 @@
     <ul id="activityToastList"></ul>
   </div>
 
+  <aside class="chat-dock" id="chatDock" aria-label="Messages" hidden>
+    <div class="chat-head">
+      <button type="button" class="chat-icon-btn" id="chatBack" aria-label="Back to all chats" hidden>‹</button>
+      <div class="chat-title" id="chatTitle">Messages</div>
+      <button type="button" class="chat-icon-btn" id="chatClose" aria-label="Close messages">✕</button>
+    </div>
+    <div class="chat-list" id="chatList"></div>
+    <div class="chat-convo" id="chatConvo" hidden>
+      <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+      <button type="button" class="chat-invite" id="chatInviteBtn" hidden></button>
+      <form class="chat-form" id="chatForm" autocomplete="off">
+        <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message…" aria-label="Message"></textarea>
+        <button type="submit" class="chat-send" aria-label="Send">➤</button>
+      </form>
+    </div>
+  </aside>
+
   <div class="social-toast" id="socialToast" hidden role="status">
     <button type="button" class="social-toast-close" id="socialToastClose" aria-label="Dismiss">✕</button>
     <strong class="social-toast-title"></strong>
@@ -117,6 +134,7 @@
       <a data-view="schedule" href="?view=schedule">Schedule</a>
       <a data-view="list" href="?view=list&page=1">My List</a>
       <a data-view="friends" href="?view=friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
+      <button type="button" class="chat-toggle" id="chatToggle" aria-label="Messages" hidden>💬<span class="nav-badge" id="chatBadge" hidden></span></button>
       <div class="profile-menu" id="profileMenu">
         <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
           <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret">▾</span>
@@ -421,6 +439,21 @@
             const out={}; snap.forEach(d=>{ out[d.id]=d.data(); }); onChange(out);
           }, err=>{ console.warn("[weflix social] friends listen failed:", err && err.code); });
         },
+        sendChat(pair, message){ return addDoc(collection(db,"users",pair,"messages"), message); },
+        watchChat(pair, count, onChange){
+          return onSnapshot(query(collection(db,"users",pair,"messages"), orderBy("ts","desc"), limit(count)), snap=>{
+            onChange(snap.docs.map(d=>[d.id,d.data()]));
+          }, err=>{ console.warn("[weflix chat] listen failed:", err && err.code); });
+        },
+        setChatRead(me, friend, ts){ return setDoc(doc(db,"users",me,"chatmeta",friend), {lastRead:ts}, {merge:true}); },
+        watchChatMeta(me, onChange){
+          return onSnapshot(collection(db,"users",me,"chatmeta"), snap=>{
+            const out={}; snap.forEach(d=>{ out[d.id]=d.data(); }); onChange(out);
+          }, ()=>{});
+        },
+        watchChatRead(friend, me, onChange){
+          return onSnapshot(doc(db,"users",friend,"chatmeta",me), snap=>{ onChange(snap.exists()?snap.data().lastRead:0); }, ()=>{});
+        },
         ourPut(pair, key, data){ return setDoc(doc(db,"users",pair,"ourlist",encodeURIComponent(key)), data, {merge:true}); },
         ourRemove(pair, key){ return deleteDoc(doc(db,"users",pair,"ourlist",encodeURIComponent(key))); },
         watchOurList(pair, onChange){
@@ -443,7 +476,7 @@
             }
           };
           const swap=(map)=>{ const out={}; Object.entries(map||{}).forEach(([k,v])=>{ out[k===oldName?newName:k]=v; }); return out; };
-          const personal=["watchlist","likes","progress","profile","friends"];
+          const personal=["watchlist","likes","progress","profile","friends","chatmeta"];
           const oldDocs={};
           step("Copying your lists and watch progress…");
           const copies=[];
@@ -466,6 +499,17 @@
               friendOps.push({kind:"set",ref:doc(db,"users",friend,"friends",newName),data:{...theirs.data(),user:newName}});
               pairCleanup.push({kind:"delete",ref:theirs.ref});
             }
+            const theirRead=await getDoc(doc(db,"users",friend,"chatmeta",oldName));
+            if(theirRead.exists()){
+              friendOps.push({kind:"set",ref:doc(db,"users",friend,"chatmeta",newName),data:theirRead.data()});
+              pairCleanup.push({kind:"delete",ref:theirRead.ref});
+            }
+            const messages=await getDocs(collection(db,"users",pairId(oldName,friend),"messages"));
+            messages.docs.forEach(message=>{
+              const data=message.data();
+              friendOps.push({kind:"set",ref:doc(db,"users",pairId(newName,friend),"messages",message.id),data:{...data,from:data.from===oldName?newName:data.from}});
+              pairCleanup.push({kind:"delete",ref:message.ref});
+            });
             const items=await getDocs(collection(db,"users",pairId(oldName,friend),"ourlist"));
             items.docs.forEach(item=>{
               const data=item.data();
@@ -546,6 +590,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216175008"></script>
+  <script src="script.js?v=20261216181413"></script>
 </body>
 </html>
