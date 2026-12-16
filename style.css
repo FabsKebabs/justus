@@ -754,3 +754,4 @@ nav a{white-space:nowrap}
 .avatar .avatar-glyph{width:58%;height:58%;color:#fff;stroke-width:1.7;filter:drop-shadow(0 2px 4px #0005)}
 .avatar-xs .avatar-glyph,.avatar-sm .avatar-glyph{stroke-width:2.1}
 .ours-menu{position:fixed;top:0;left:0;z-index:1200;min-width:0}
+.friends-list{grid-template-columns:repeat(auto-fill,minmax(410px,1fr))}@media(max-width:600px){.friends-list{grid-template-columns:1fr}}
