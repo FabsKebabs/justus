@@ -2302,12 +2302,14 @@ function openPlayer(item,selection={}){
 function closePlayer(){
   if(!modal.classList.contains("open")) return;
   flushPendingPushes();
-  if(room) leaveRoom();
+  if(room&&room.isHost) hostStepAway();
+  else if(room) leaveRoom();
   hideUnavailable();
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
   modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; episodeBrowser.hidden=true; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  updateRoomPill();
 }
 
 frame.addEventListener("load",()=>{
@@ -2815,6 +2817,7 @@ function sanitizePlayback(playback){
     key:String(playback.key||"").slice(0,200),
     pos:Number.isFinite(pos)&&pos>=0&&pos<100000?pos:null,
     paused:playback.paused!==false,
+    browsing:playback.browsing===true,
     seq:Number.isInteger(Number(playback.seq))?Number(playback.seq):0
   };
 }
@@ -2952,7 +2955,7 @@ async function enterRoom(code,isHost){
   room.heartbeat=setInterval(()=>{
     if(room) rooms.setMember(room.code,room.user,{seen:Date.now(),leftAt:null}).catch(()=>{});
   },ROOM_HEARTBEAT);
-  room.ticker=setInterval(()=>{ guestTick(); renderRoomMembers(); },1000);
+  room.ticker=setInterval(()=>{ guestTick(); renderRoomMembers(); updateRoomPill(); },1000);
 }
 async function leaveRoom(){
   if(!room) return;
@@ -3007,7 +3010,8 @@ function onRoomData(data){
     if(previous.host!==room.data.host) addRoomSystemLine(room.isHost?"You're the host now — everyone follows your player.":room.data.host+" is the host now.");
     if(!previous.muted[room.user]&&room.data.muted[room.user]) addRoomSystemLine("The host muted you in chat.");
     if(previous.muted[room.user]&&!room.data.muted[room.user]) addRoomSystemLine("The host unmuted you.");
-    if(!room.isHost&&previous.playback&&playback&&previous.playback.key===playback.key&&previous.playback.seq!==playback.seq){
+    if(!room.isHost&&playback&&playback.browsing&&!(previous.playback&&previous.playback.browsing)) addRoomSystemLine("🍿 "+room.data.host+" is choosing what to watch next.");
+    if(!room.isHost&&previous.playback&&playback&&!playback.browsing&&previous.playback.key===playback.key&&previous.playback.seq!==playback.seq){
       if(playback.paused&&!previous.playback.paused) addRoomSystemLine("⏸ "+room.data.host+" paused"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
       else if(!playback.paused&&previous.playback.paused) addRoomSystemLine("▶ "+room.data.host+" pressed play"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
       else if(!playback.paused) addRoomSystemLine("⏩ "+room.data.host+" skipped to "+formatClock(playback.pos)+".");
@@ -3055,6 +3059,37 @@ function onRoomMembers(members,fromCache){
   renderRoomMembers();
 }
 
+// The host closed the player to find something else: keep the room, tell everyone they're
+// browsing, and whatever they open next becomes the room's title.
+function hostStepAway(){
+  if(!room||!room.isHost||!window.weflixRooms) return;
+  const now=Date.now();
+  const pos=myPosition();
+  room.publishSeq++;
+  room.published=null;
+  room.myKey="";
+  room.myState=null;
+  window.weflixRooms.update(room.code,{playback:{key:roomKeyFor(activeItem,currentSelection()),pos:pos==null?null:Math.round(pos*10)/10,paused:true,browsing:true,seq:room.publishSeq,sentAt:now},updatedAt:now}).catch(()=>{});
+  window.weflixRooms.setMember(room.code,room.user,{pos:null,paused:true,ts:now,key:"",seen:now}).catch(()=>{});
+}
+const roomPill=document.querySelector("#roomPill");
+const roomPillLabel=document.querySelector("#roomPillLabel");
+function updateRoomPill(){
+  if(!roomPill) return;
+  const show=Boolean(room)&&!modal.classList.contains("open");
+  roomPill.hidden=!show;
+  if(show){
+    const others=Object.values(room.members).filter(member=>member&&member.user!==room.user&&memberOnline(member)).length;
+    roomPillLabel.textContent="Room "+room.code+(room.isHost?" · pick something and everyone follows":"")+(others?" · "+others+" watching with you":"");
+  }
+}
+if(roomPill){
+  document.querySelector("#roomPillBack").addEventListener("click",()=>{
+    if(!room) return;
+    if(room.data&&room.data.item) openPlayer(room.data.item,room.data.selection);
+  });
+  document.querySelector("#roomPillLeave").addEventListener("click",()=>{ leaveRoom(); });
+}
 function hostHasGone(host){
   if(!room||Date.now()-room.joinedAt<ROOM_HOST_GONE_GRACE) return false;
   if(!host) return false;
@@ -3081,6 +3116,7 @@ function publishPlayback(pos,paused,discontinuity){
 }
 // called whenever this device starts a title or changes episode
 function roomAfterLocalNav(){
+  updateRoomPill();
   if(!room||!activeItem||!window.weflixRooms) return;
   const key=roomKeyFor(activeItem,currentSelection());
   if(key===room.myKey) return;
@@ -3181,6 +3217,7 @@ function holdGuestPlayer(reason,pos){
   const host=room.data?room.data.host:"the host";
   if(reason==="paused") showRoomOverlay("⏸","Paused by "+host+(pos!=null?" at "+formatClock(pos):""),reason);
   else if(reason==="joining") showRoomOverlay("👥","Joining "+host+"…",reason);
+  else if(reason==="browsing") showRoomOverlay("🍿",host+" is picking something to watch…",reason);
   else showRoomOverlay("⏳","Waiting for "+host+" to press play",reason);
 }
 function stopCue(){
@@ -3238,6 +3275,10 @@ function guestTick(){
   const now=Date.now();
   const data=room.data;
   const hostKey=roomKeyFor(data.item,data.selection);
+  if(data.playback&&data.playback.browsing){
+    if(room.guestLoaded||room.holdReason!=="browsing") holdGuestPlayer("browsing");
+    return;
+  }
   // 1. be on the same title/episode as the host
   if(roomKeyFor(activeItem,currentSelection())!==hostKey){
     if(room.followKey===hostKey&&now-room.lastFollow<8000) return;
@@ -3324,8 +3365,10 @@ function showRoomPanel(code){
   roomMembersEl.replaceChildren();
   roomMessagesEl.replaceChildren();
   roomHintEl.textContent="";
+  roomMembersEl.dataset.code=code;
   watchTogetherBtn.textContent="👥 Room "+code;
   watchTogetherBtn.classList.add("is-active");
+  updateRoomPill();
 }
 function hideRoomPanel(){
   roomPanel.hidden=true;
@@ -3337,6 +3380,7 @@ function hideRoomPanel(){
   roomChatInput.placeholder="Say something…";
   watchTogetherBtn.textContent="👥 Watch together";
   watchTogetherBtn.classList.remove("is-active");
+  if(roomPill) roomPill.hidden=true;
 }
 function updateRoomRoleUi(){
   if(!room||!room.data) return;
@@ -3415,7 +3459,9 @@ function renderRoomMembers(){
     const paused=isMe?(room.myState?room.myState.paused:true):member.paused;
     const key=isMe?myKey:member.key;
     let statusText;
-    if(key&&hostKey&&key!==hostKey) statusText="switching…";
+    if(user===hostName&&data.playback&&data.playback.browsing) statusText="🍿 choosing what's next";
+    else if(isMe&&!activeItem) statusText="browsing";
+    else if(key&&hostKey&&key!==hostKey) statusText="switching…";
     else if(!isMe&&user!==hostName&&pb&&pb.paused) statusText="⏸ held by host";
     else if(isMe&&!room.isHost&&room.holdReason&&room.holdReason!=="starting") statusText=room.holdReason==="paused"?"⏸ held by host":"waiting for host";
     else if(position==null) statusText="not started yet";
