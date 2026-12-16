@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216200852">
+  <link rel="stylesheet" href="style.css?v=20261216201234">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -385,12 +385,11 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
-        <!-- Unsandboxed frame for third-party embeds: Vidcore, and admin-added "Direct" links
-             that are embed pages (YouTube, Vimeo, archive.org, other sites' players). Many
-             embed players refuse to run inside a sandbox (Vidcore shows "Please Disable
-             Sandbox"), so this one has none. It's deliberately separate from the main iframe
-             above, which keeps its sandbox: only Vidcore and Direct embeds take on that risk.
-             (Browsers still stop a cross-origin frame redirecting the whole tab without a click.) -->
+        <!-- Unsandboxed frame for admin-added "Direct" links that are embed pages (YouTube,
+             Vimeo, archive.org, other sites' players). Many embed players refuse to run inside
+             a sandbox, so this one has none. It's deliberately separate from the main iframe
+             above, which keeps its sandbox: only Direct embeds take on that risk. (Browsers
+             still stop a cross-origin frame redirecting the whole tab without a click.) -->
         <iframe id="embedPlayer" title="WeFlix video player (embed)"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
@@ -691,6 +690,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216200852"></script>
+  <script src="script.js?v=20261216201234"></script>
 </body>
 </html>
