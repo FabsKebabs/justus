@@ -12,7 +12,9 @@
       var path=location.pathname+location.search+location.hash;
       var saved=false;
       try{ sessionStorage.setItem("weflix.path",path); saved=true; }catch(e){}
-      location.replace(saved?"/":"/?p="+encodeURIComponent(path));
+      // a unique "_" so the browser fetches the current site instead of a copy it saved earlier
+      // (GitHub Pages lets browsers keep the main page for 10 minutes, which hid updates)
+      location.replace("/?_="+Date.now()+(saved?"":"&p="+encodeURIComponent(path)));
     })();
   </script>
   <style>html,body{margin:0;background:#0b0c10}</style>
