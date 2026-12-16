@@ -689,3 +689,17 @@ nav a{white-space:nowrap}
   .chat-dock{right:0;bottom:0;left:0;width:auto;height:100dvh;max-height:none;border-radius:0}
   body.chat-open{overflow:hidden}
 }
+/* friend cards: name + stats get the full width, buttons sit underneath */
+.friends-list{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.friend-card{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"avatar text" "avatar actions";column-gap:18px;row-gap:12px;align-items:center;padding:18px 20px}
+.friend-card>.avatar{grid-area:avatar}
+.friend-card>.friend-text{grid-area:text;align-self:end}
+.friend-card>.friend-actions{grid-area:actions;justify-content:flex-start;align-self:start}
+.friend-card .friend-text strong{font-size:17px}
+.friend-card .friend-text small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px){
+  .friends-list{grid-template-columns:1fr}
+  .friend-card{column-gap:14px;padding:16px}
+  .friend-card>.avatar{width:62px;height:62px}
+  .friend-card .friend-actions{width:auto}
+}

@@ -5065,7 +5065,7 @@ function renderConversation(friend){
     nodes.push(bubble);
   });
   // "Seen" under your last message once they've read it
-  const lastMine=[...list].reverse().find(message=>message.from===social.user);
+  const lastMine=list[list.length-1].from===social.user?list[list.length-1]:null;
   if(lastMine&&theirLastRead(friend)>=lastMine.ts){
     const seen=document.createElement("small"); seen.className="chat-seen"; seen.textContent="Seen";
     nodes.push(seen);
