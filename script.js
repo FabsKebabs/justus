@@ -583,8 +583,12 @@ async function fetchAnimeMedia(mediaId){
       bannerImage
       startDate { year }
       trailer { id site thumbnail }
-      characters(perPage: 6, sort: [ROLE]) {
-        edges { node { name { full } } }
+      characters(perPage: 14, sort: [ROLE, RELEVANCE, ID]) {
+        edges {
+          role
+          node { name { full } image { medium } }
+          voiceActors(language: JAPANESE, sort: [RELEVANCE, ID]) { name { full } image { medium } }
+        }
       }
       relations {
         edges {
@@ -699,6 +703,77 @@ async function fetchTrailerKey(item){
   }
 }
 
+// Cast with faces. TMDB gives actor headshots; for anime the "cast" is the characters, each
+// with their Japanese voice actor.
+function castImage(url){
+  if(!url||!isSafeImageUrl(url)) return "";
+  if(typeof ANILIST_DEFAULT_IMAGE!=="undefined"&&ANILIST_DEFAULT_IMAGE.test(url)) return "";
+  return url;
+}
+function tmdbCastPeople(credits){
+  return ((credits&&credits.cast)||[]).filter(person=>person&&person.name).slice(0,15).map(person=>({
+    name:person.name,
+    role:person.character||"",
+    image:person.profile_path?castImage("https://image.tmdb.org/t/p/w185"+person.profile_path):""
+  }));
+}
+function anilistCastPeople(characters){
+  return ((characters&&characters.edges)||[]).filter(edge=>edge&&edge.node&&edge.node.name&&edge.node.name.full).slice(0,14).map(edge=>{
+    const actor=(edge.voiceActors||[]).find(person=>person&&person.name&&person.name.full);
+    return {
+      name:edge.node.name.full,
+      role:actor?"Voiced by "+actor.name.full:(edge.role==="MAIN"?"Main character":""),
+      image:castImage(edge.node.image&&edge.node.image.medium),
+      badgeImage:actor?castImage(actor.image&&actor.image.medium):"",
+      badgeLabel:actor?actor.name.full:""
+    };
+  });
+}
+function castInitials(name){
+  return String(name||"?").split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0].toUpperCase()).join("")||"?";
+}
+function makeCastFace(url,name,className){
+  const face=document.createElement("div");
+  face.className=className;
+  const fallback=()=>{ face.replaceChildren(); face.classList.add("is-initials"); face.textContent=castInitials(name); };
+  if(!url){ fallback(); return face; }
+  const img=document.createElement("img");
+  img.src=url; img.alt=""; img.loading="lazy"; img.decoding="async"; img.referrerPolicy="no-referrer";
+  img.onerror=fallback;
+  face.append(img);
+  return face;
+}
+function renderInfoCast(people){
+  infoCastStrip.replaceChildren();
+  if(!people||!people.length){ infoCastSection.hidden=true; return; }
+  people.forEach(person=>{
+    const card=document.createElement("div");
+    card.className="cast-card";
+    const photo=document.createElement("div");
+    photo.className="cast-photo-wrap";
+    photo.append(makeCastFace(person.image,person.name,"cast-photo"));
+    if(person.badgeImage||person.badgeLabel){
+      const badge=makeCastFace(person.badgeImage,person.badgeLabel,"cast-badge");
+      badge.title=person.badgeLabel;
+      photo.append(badge);
+    }
+    const name=document.createElement("strong");
+    name.className="cast-name";
+    name.textContent=person.name;
+    card.append(photo,name);
+    if(person.role){
+      const role=document.createElement("small");
+      role.className="cast-role";
+      role.textContent=person.role;
+      card.append(role);
+    }
+    infoCastStrip.append(card);
+  });
+  infoCastSection.hidden=false;
+  const wrapper=wrapRowScroller(infoCastStrip);
+  if(wrapper&&wrapper._updateArrows) requestAnimationFrame(wrapper._updateArrows);
+}
+
 async function fetchInfoDetails(item){
   if(item.type==="Movie"){
     const data=await tmdbFetch("movie/"+item.tmdbId,{append_to_response:"credits,videos"});
@@ -707,7 +782,7 @@ async function fetchInfoDetails(item){
     return {
       overview:data.overview||"",
       genres:(data.genres||[]).map(g=>g.name),
-      cast:((data.credits&&data.credits.cast)||[]).slice(0,6).map(c=>c.name),
+      cast:tmdbCastPeople(data.credits),
       runtime:data.runtime?data.runtime+" min":"",
       rating:data.vote_average?data.vote_average.toFixed(1):"",
       trailerKey:trailer?trailer.key:null
@@ -721,7 +796,7 @@ async function fetchInfoDetails(item){
     return {
       overview:data.overview||"",
       genres:(data.genres||[]).map(g=>g.name),
-      cast:((data.credits&&data.credits.cast)||[]).slice(0,6).map(c=>c.name),
+      cast:tmdbCastPeople(data.credits),
       runtime:data.number_of_seasons?data.number_of_seasons+(data.number_of_seasons===1?" season":" seasons"):(runMin?runMin+" min":""),
       rating:data.vote_average?data.vote_average.toFixed(1):"",
       trailerKey:trailer?trailer.key:null
@@ -729,7 +804,7 @@ async function fetchInfoDetails(item){
   }
   const media=await fetchAnimeMedia(item.anilistId);
   const trailer=media.trailer&&String(media.trailer.site||"").toLowerCase()==="youtube"?media.trailer.id:null;
-  const cast=((media.characters&&media.characters.edges)||[]).map(edge=>edge.node&&edge.node.name&&edge.node.name.full).filter(Boolean).slice(0,6);
+  const cast=anilistCastPeople(media.characters);
   const tags=(media.tags||[])
     .filter(tag=>tag&&tag.name&&!tag.isMediaSpoiler&&!tag.isGeneralSpoiler&&(Number(tag.rank)||0)>=60)
     .sort((a,b)=>(b.rank||0)-(a.rank||0))
@@ -816,7 +891,8 @@ const infoListBtn=document.querySelector("#infoListBtn");
 const infoLikeBtn=document.querySelector("#infoLikeBtn");
 const infoMetaRow=document.querySelector("#infoMetaRow");
 const infoOverview=document.querySelector("#infoOverview");
-const infoCast=document.querySelector("#infoCast");
+const infoCastSection=document.querySelector("#infoCastSection");
+const infoCastStrip=document.querySelector("#infoCastStrip");
 const infoGenres=document.querySelector("#infoGenres");
 const infoTagsRow=document.querySelector("#infoTagsRow");
 const infoTags=document.querySelector("#infoTags");
@@ -2111,7 +2187,8 @@ async function openInfo(item){
   const yearBadge=document.createElement("span"); yearBadge.className="badge"; yearBadge.textContent=item.year||"Year unknown";
   infoMetaRow.append(yearBadge);
   infoOverview.textContent="Loading details…";
-  infoCast.textContent="—";
+  infoCastStrip.replaceChildren();
+  infoCastSection.hidden=true;
   infoGenres.textContent=item.genre||"—";
   infoTagsRow.hidden=true;
   infoTags.textContent="";
@@ -2132,7 +2209,7 @@ async function openInfo(item){
       infoTags.textContent=[...filtered,...rest].slice(0,8).join(", ");
       infoTagsRow.hidden=false;
     }
-    infoCast.textContent=details.cast.length?details.cast.join(", "):"—";
+    renderInfoCast(details.cast);
     if(details.runtime){
       const runtimeBadge=document.createElement("span"); runtimeBadge.className="badge"; runtimeBadge.textContent=details.runtime;
       infoMetaRow.append(runtimeBadge);

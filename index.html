@@ -20,7 +20,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261215200902">
+  <link rel="stylesheet" href="style.css?v=20261216020839">
 </head>
 <body>
   <div id="authGate" class="auth-gate">
@@ -198,11 +198,14 @@
           <p class="info-overview" id="infoOverview"></p>
         </div>
         <div class="info-side">
-          <p class="info-detail"><span>Cast:</span> <span id="infoCast">—</span></p>
           <p class="info-detail"><span>Genres:</span> <span id="infoGenres">—</span></p>
           <p class="info-detail" id="infoTagsRow" hidden><span>Tags:</span> <span id="infoTags"></span></p>
         </div>
       </div>
+      <section class="info-cast" id="infoCastSection" hidden>
+        <p class="eyebrow">CAST</p>
+        <div class="cast-strip" id="infoCastStrip"></div>
+      </section>
       <section class="more-like-this" id="infoMoreLikeThis" hidden>
         <p class="eyebrow">MORE LIKE THIS</p>
         <div class="content-row-strip" id="infoMoreLikeThisStrip"></div>
@@ -396,6 +399,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261215200902"></script>
+  <script src="script.js?v=20261216020839"></script>
 </body>
 </html>
