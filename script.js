@@ -2745,7 +2745,11 @@ function rememberAutoplay(works){
   try{ localStorage.setItem(ROOM_AUTOPLAY_KEY,works?"yes":"no"); }catch{}
 }
 function savedLoadDelay(){
-  try{ const value=Number(localStorage.getItem(ROOM_LOAD_DELAY_KEY)); return Number.isFinite(value)&&value>=0&&value<=15?value:3; }catch{ return 3; }
+  try{
+    const raw=localStorage.getItem(ROOM_LOAD_DELAY_KEY);
+    const value=raw==null?NaN:Number(raw);
+    return Number.isFinite(value)&&value>=0&&value<=15?value:3;
+  }catch{ return 3; }
 }
 let room=null;
 let pendingRoomCode=(pageUrl.searchParams.get("room")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,6)||null;
@@ -3205,7 +3209,7 @@ function loadGuestAt(hostPos,why){
   stopCue();
   const needsTap=room.autoplay===false;
   const lead=needsTap?Math.max(ROOM_CUE_LEAD,room.loadDelay+3):room.loadDelay;
-  const target=Math.max(0,hostPos+lead);
+  const target=Math.max(0,Math.floor(hostPos+lead)); // the player only takes whole seconds
   room.guestLoaded=true;
   room.startedSinceLoad=false;
   room.lastGuestLoad=Date.now();
