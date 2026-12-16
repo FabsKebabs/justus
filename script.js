@@ -894,6 +894,7 @@ function markFiltersPending(){
 const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
+const vidcoreFrame=document.querySelector("#vidcorePlayer");
 const directPlayer=document.querySelector("#directPlayer");
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
@@ -932,6 +933,9 @@ withDirectSources(store=>{
   });
 });
 function stopDirectPlayer(){ directPlayer.pause(); directPlayer.removeAttribute("src"); directPlayer.load(); directPlayer.hidden=true; }
+function stopMainFrame(){ frame.src="about:blank"; frame.hidden=true; }
+function stopVidcoreFrame(){ vidcoreFrame.src="about:blank"; vidcoreFrame.hidden=true; }
+function stopAllPlayers(){ stopMainFrame(); stopVidcoreFrame(); stopDirectPlayer(); }
 function serverOptionsFor(item){
   const options=[["main","Main server"],["vidcore","Vidcore"]];
   if(directSourceFor(item)) options.push(["direct","Direct"]);
@@ -969,18 +973,19 @@ function ensurePlayerExtras(){
   }
 }
 function showPlayerServerChooser(){
-  ensurePlayerExtras(); activePlayerServer="main"; renderServerChoices(activeItem); frame.src="about:blank"; stopDirectPlayer(); playerFrameWrap.hidden=true; playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
+  ensurePlayerExtras(); activePlayerServer="main"; renderServerChoices(activeItem); stopAllPlayers(); playerFrameWrap.hidden=true; playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
 }
 function loadPlayerServer(server){
   if(!activeItem)return; ensurePlayerExtras(); activePlayerServer=["vidcore","direct"].includes(server)?server:"main";
   playerServerChooser.hidden=true; playerFrameWrap.hidden=false; watchTogetherControl.hidden=activePlayerServer!=="main"; hideUnavailable(); armLoadingSpinner();
+  stopAllPlayers();
   if(activePlayerServer==="direct"){
-    frame.src="about:blank"; frame.hidden=true;
     directPlayer.hidden=false; directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load();
     directPlayer.play().catch(()=>{}); // autoplay can be blocked until the user interacts; controls still work
+  }else if(activePlayerServer==="vidcore"){
+    vidcoreFrame.hidden=false; vidcoreFrame.src=serverUrlFor("vidcore",activeItem);
   }else{
-    stopDirectPlayer(); frame.hidden=false;
-    frame.src=serverUrlFor(activePlayerServer,activeItem);
+    frame.hidden=false; frame.src=serverUrlFor("main",activeItem);
   }
 }
 directPlayer.addEventListener("loadeddata",hideLoadingSpinner);
@@ -2428,7 +2433,7 @@ function openPlayer(item,selection={}){
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
   if(directSourceFor(item)&&!room) showPlayerServerChooser();
-  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
+  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
@@ -2446,7 +2451,7 @@ function closePlayer(){
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
-  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); frame.src="about:blank"; frame.hidden=false; stopDirectPlayer(); episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); stopAllPlayers(); frame.hidden=false; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
   updateRoomPill();
 }
 
@@ -2551,7 +2556,8 @@ retryPlayerBtn.addEventListener("click",()=>{
   if(room&&!room.isHost){ guestResyncNow(); return; }
   armLoadingSpinner();
   if(activePlayerServer==="direct"){ directPlayer.src=serverUrlFor("direct",activeItem); directPlayer.load(); directPlayer.play().catch(()=>{}); }
-  else frame.src=serverUrlFor(activePlayerServer,activeItem);
+  else if(activePlayerServer==="vidcore"){ vidcoreFrame.src=serverUrlFor("vidcore",activeItem); }
+  else{ frame.src=serverUrlFor("main",activeItem); }
 });
 troubleButton.addEventListener("click",showUnavailable);
 document.querySelector("#closePlayer").addEventListener("click",closePlayer);
