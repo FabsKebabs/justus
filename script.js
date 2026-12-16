@@ -1,3 +1,19 @@
+// ---- Icons: one hand-drawn line set (the <svg> sprite in index.html), used instead of emoji ----
+function icon(name,extraClass){
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("class","ico ico-"+name+(extraClass?" "+extraClass:""));
+  svg.setAttribute("aria-hidden","true");
+  svg.setAttribute("focusable","false");
+  const use=document.createElementNS("http://www.w3.org/2000/svg","use");
+  use.setAttribute("href","#i-"+name);
+  svg.append(use);
+  return svg;
+}
+function setIcon(el,name,text){
+  if(!el) return;
+  el.replaceChildren(icon(name));
+  if(text){ const label=document.createElement("span"); label.textContent=text; el.append(label); }
+}
 // ---- Private access gate ----
 // Logins (username -> password) live in Firebase (Firestore: config/passwords), not here,
 // so they don't sit in plain text in this file on GitHub. To add/remove a person, edit that
@@ -1168,7 +1184,7 @@ function refreshBookmarkButtons(){
   document.querySelectorAll(".poster-bookmark-btn[data-key]").forEach(button=>{
     const inList=hasOwn(watchlist,button.dataset.key);
     button.classList.toggle("active",inList);
-    button.textContent=inList?"✓":"+";
+    setIcon(button,inList?"check":"plus");
     button.setAttribute("aria-label",inList?"Remove from My List":"Add to My List");
   });
 }
@@ -1362,20 +1378,20 @@ function makeCard(item,showBadge=false,removable=false){
   img.alt=item.title+" poster"; img.loading="lazy"; img.decoding="async";
   img.onerror=()=>{img.onerror=null;img.removeAttribute("srcset");img.removeAttribute("sizes");img.src="https://placehold.co/500x750/171923/ffffff?text="+encodeURIComponent(item.title)};
   const overlay=document.createElement("div"); overlay.className="poster-overlay";
-  const playBtn=document.createElement("button"); playBtn.type="button"; playBtn.className="poster-play-btn"; playBtn.textContent="▶";
+  const playBtn=document.createElement("button"); playBtn.type="button"; playBtn.className="poster-play-btn"; setIcon(playBtn,"play");
   playBtn.setAttribute("aria-label","Play "+item.title);
   playBtn.addEventListener("click",event=>{event.stopPropagation();openPlayer(item)});
   const bookmarkBtn=document.createElement("button"); bookmarkBtn.type="button"; bookmarkBtn.className="poster-bookmark-btn";
   bookmarkBtn.dataset.key=watchlistKey(item);
   const inList=isInWatchlist(item);
   if(inList) bookmarkBtn.classList.add("active");
-  bookmarkBtn.textContent=inList?"✓":"+";
+  setIcon(bookmarkBtn,inList?"check":"plus");
   bookmarkBtn.setAttribute("aria-label",inList?"Remove from My List":"Add to My List");
   bookmarkBtn.addEventListener("click",event=>{
     event.stopPropagation();
     toggleWatchlist(item);
     const nowIn=bookmarkBtn.classList.toggle("active");
-    bookmarkBtn.textContent=nowIn?"✓":"+";
+    setIcon(bookmarkBtn,nowIn?"check":"plus");
     bookmarkBtn.setAttribute("aria-label",nowIn?"Remove from My List":"Add to My List");
     if(viewKey==="list"&&!nowIn){
       card.remove();
@@ -1632,9 +1648,9 @@ function loadWatchlistView(query=search.value.trim()){
 
 async function surpriseMe(){
   if(!surpriseBtn||surpriseBtn.disabled) return;
-  const original=surpriseBtn.textContent;
   surpriseBtn.disabled=true;
-  surpriseBtn.textContent="🎲 Picking…";
+  surpriseBtn.classList.add("is-rolling");
+  setIcon(surpriseBtn,"dice","Picking…");
   try{
     const pool=["Movie","TV","Anime"];
     const type=pool[Math.floor(Math.random()*pool.length)];
@@ -1652,7 +1668,8 @@ async function surpriseMe(){
     status.textContent=error.message||"Couldn't find a surprise. Try again.";
   }finally{
     surpriseBtn.disabled=false;
-    surpriseBtn.textContent=original;
+    surpriseBtn.classList.remove("is-rolling");
+    setIcon(surpriseBtn,"dice","Surprise Me");
   }
 }
 if(surpriseBtn) surpriseBtn.addEventListener("click",surpriseMe);
@@ -1917,7 +1934,7 @@ function renderEpisodeRow(number,title,details,image,seasonNumber=selectedSeason
     stillNumber.textContent=paddedNumber;
     const stillPlay=document.createElement("span");
     stillPlay.className="episode-still-play";
-    stillPlay.textContent="▶";
+    setIcon(stillPlay,"play");
     stillWrap.append(still,stillNumber,stillPlay);
     row.append(stillWrap);
   }else{
@@ -1939,7 +1956,7 @@ function renderEpisodeRow(number,title,details,image,seasonNumber=selectedSeason
   }
   const chevron=document.createElement("span");
   chevron.className="episode-chevron";
-  chevron.textContent="▶";
+  setIcon(chevron,"chevron-right");
   chevron.setAttribute("aria-hidden","true");
   row.append(copy,chevron);
   row.addEventListener("click",()=>switchEpisode(number,seasonNumber));
@@ -2179,7 +2196,7 @@ async function loadInfoMoreLikeThis(item,version){
 function syncInfoButtons(item){
   const inList=isInWatchlist(item);
   infoListBtn.classList.toggle("active",inList);
-  infoListBtn.textContent=inList?"✓":"+";
+  setIcon(infoListBtn,inList?"check":"plus");
   infoListBtn.setAttribute("aria-label",inList?"Remove from My List":"Add to My List");
   const liked=isLiked(item);
   infoLikeBtn.classList.toggle("active",liked);
@@ -2193,7 +2210,7 @@ async function openInfo(item){
   infoTitle.textContent=item.title;
   infoBackdrop.style.backgroundImage=item.backdrop||item.image?"url('"+(item.backdrop||item.image)+"')":"none";
   infoTrailer.src="about:blank"; infoTrailer.hidden=true;
-  infoMuteBtn.hidden=true; infoMuteBtn.dataset.muted="true"; infoMuteBtn.textContent="🔇";
+  infoMuteBtn.hidden=true; infoMuteBtn.dataset.muted="true"; setIcon(infoMuteBtn,"volume-x");
   infoMetaRow.replaceChildren();
   const yearBadge=document.createElement("span"); yearBadge.className="badge"; yearBadge.textContent=item.year||"Year unknown";
   infoMetaRow.append(yearBadge);
@@ -2226,7 +2243,7 @@ async function openInfo(item){
       infoMetaRow.append(runtimeBadge);
     }
     if(details.rating){
-      const ratingBadge=document.createElement("span"); ratingBadge.className="badge"; ratingBadge.textContent="★ "+details.rating;
+      const ratingBadge=document.createElement("span"); ratingBadge.className="badge badge-rating"; setIcon(ratingBadge,"star",details.rating);
       infoMetaRow.append(ratingBadge);
     }
     if(details.trailerKey){
@@ -2264,7 +2281,7 @@ infoMuteBtn.addEventListener("click",()=>{
   const muted=infoMuteBtn.dataset.muted!=="false";
   const nowMuted=!muted;
   infoMuteBtn.dataset.muted=String(nowMuted);
-  infoMuteBtn.textContent=nowMuted?"🔇":"🔊";
+  setIcon(infoMuteBtn,nowMuted?"volume-x":"volume");
   infoTrailer.src=infoTrailer.src.replace(/([?&])mute=\d/,"$1mute="+(nowMuted?1:0));
 });
 closeInfoBtn.addEventListener("click",closeInfo);
@@ -2446,24 +2463,24 @@ else loadCatalog(requestedPage,searchQuery,{genre:requestedGenre,year:requestedY
 // =====================================================================
 const AVATAR_CACHE_PREFIX="weflix.avatar.v1.";
 const CLASSIC_AVATARS=[
-  {bg:"linear-gradient(135deg,#e50914,#6d0409)",emoji:"🍿"},
-  {bg:"linear-gradient(135deg,#ff8a00,#e52e71)",emoji:"🎬"},
-  {bg:"linear-gradient(135deg,#7f5af0,#2cb67d)",emoji:"👾"},
-  {bg:"linear-gradient(135deg,#00c6ff,#0072ff)",emoji:"🌊"},
-  {bg:"linear-gradient(135deg,#f7971e,#ffd200)",emoji:"⚡"},
-  {bg:"linear-gradient(135deg,#ee0979,#ff6a00)",emoji:"🔥"},
-  {bg:"linear-gradient(135deg,#56ab2f,#a8e063)",emoji:"🐸"},
-  {bg:"linear-gradient(135deg,#ff9a9e,#fad0c4)",emoji:"🌸"},
-  {bg:"linear-gradient(135deg,#141e30,#243b55)",emoji:"🌙"},
-  {bg:"linear-gradient(135deg,#c471f5,#fa71cd)",emoji:"🦄"},
-  {bg:"linear-gradient(135deg,#f12711,#f5af19)",emoji:"🦊"},
-  {bg:"linear-gradient(135deg,#434343,#111111)",emoji:"🐼"},
-  {bg:"linear-gradient(135deg,#1d976c,#93f9b9)",emoji:"🐉"},
-  {bg:"linear-gradient(135deg,#4568dc,#b06ab3)",emoji:"🚀"},
-  {bg:"linear-gradient(135deg,#e96443,#904e95)",emoji:"🍜"},
-  {bg:"linear-gradient(135deg,#00b09b,#96c93d)",emoji:"🎮"},
-  {bg:"linear-gradient(135deg,#536976,#292e49)",emoji:"🗡️"},
-  {bg:"linear-gradient(135deg,#ffafbd,#ffc3a0)",emoji:"🐱"}
+  {bg:"linear-gradient(135deg,#e50914,#6d0409)",glyph:"popcorn"},
+  {bg:"linear-gradient(135deg,#ff8a00,#e52e71)",glyph:"film"},
+  {bg:"linear-gradient(135deg,#7f5af0,#2cb67d)",glyph:"ghost"},
+  {bg:"linear-gradient(135deg,#00c6ff,#0072ff)",glyph:"wave"},
+  {bg:"linear-gradient(135deg,#f7971e,#ffd200)",glyph:"bolt"},
+  {bg:"linear-gradient(135deg,#ee0979,#ff6a00)",glyph:"flame"},
+  {bg:"linear-gradient(135deg,#56ab2f,#a8e063)",glyph:"leaf"},
+  {bg:"linear-gradient(135deg,#ff9a9e,#fad0c4)",glyph:"flower"},
+  {bg:"linear-gradient(135deg,#141e30,#243b55)",glyph:"moon"},
+  {bg:"linear-gradient(135deg,#c471f5,#fa71cd)",glyph:"sparkle"},
+  {bg:"linear-gradient(135deg,#f12711,#f5af19)",glyph:"fox"},
+  {bg:"linear-gradient(135deg,#434343,#111111)",glyph:"paw"},
+  {bg:"linear-gradient(135deg,#1d976c,#93f9b9)",glyph:"gem"},
+  {bg:"linear-gradient(135deg,#4568dc,#b06ab3)",glyph:"rocket"},
+  {bg:"linear-gradient(135deg,#e96443,#904e95)",glyph:"bowl"},
+  {bg:"linear-gradient(135deg,#00b09b,#96c93d)",glyph:"gamepad"},
+  {bg:"linear-gradient(135deg,#536976,#292e49)",glyph:"sword"},
+  {bg:"linear-gradient(135deg,#ffafbd,#ffc3a0)",glyph:"cat"}
 ];
 let currentAvatar=null;
 let currentAvatarUser=null;
@@ -2499,7 +2516,7 @@ function renderAvatarInto(el,avatar,user){
     return;
   }
   const classic=avatar&&avatar.kind==="classic"&&CLASSIC_AVATARS[avatar.id];
-  if(classic){ el.style.background=classic.bg; el.textContent=classic.emoji; return; }
+  if(classic){ el.style.background=classic.bg; el.append(icon(classic.glyph,"avatar-glyph")); return; }
   el.style.background="linear-gradient(135deg,#3b3e4b,#1b1d25)";
   el.textContent=(user||"?").charAt(0).toUpperCase();
 }
@@ -2904,9 +2921,9 @@ function showRoomHint(text,duration=7000){
   roomHintEl.textContent=text;
   room.hintLockUntil=Date.now()+duration;
 }
-function addRoomSystemLine(text){
+function addRoomSystemLine(text,iconName){
   if(!room) return;
-  room.systemLines.push({system:true,text,ts:Date.now()});
+  room.systemLines.push({system:true,text,iconName,ts:Date.now()});
   renderRoomMessages();
 }
 
@@ -2932,8 +2949,8 @@ async function createRoom(){
     if(mine) room.myState=mine;
     addRoomSystemLine("Room created. You're the host — when you play, pause or skip, everyone follows. Copy the invite link and send it.");
   }catch{
-    watchTogetherBtn.textContent="Couldn't start a room — try again";
-    setTimeout(()=>{ if(!room) watchTogetherBtn.textContent="👥 Watch together"; },3500);
+    setIcon(watchTogetherBtn,"users","Couldn't start a room — try again");
+    setTimeout(()=>{ if(!room) setIcon(watchTogetherBtn,"users","Watch together"); },3500);
   }finally{
     watchTogetherBtn.disabled=false;
   }
@@ -3037,11 +3054,11 @@ function onRoomData(data){
     if(previous.host!==room.data.host) addRoomSystemLine(room.isHost?"You're the host now — everyone follows your player.":room.data.host+" is the host now.");
     if(!previous.muted[room.user]&&room.data.muted[room.user]) addRoomSystemLine("The host muted you in chat.");
     if(previous.muted[room.user]&&!room.data.muted[room.user]) addRoomSystemLine("The host unmuted you.");
-    if(!room.isHost&&playback&&playback.browsing&&!(previous.playback&&previous.playback.browsing)) addRoomSystemLine("🍿 "+room.data.host+" is choosing what to watch next.");
+    if(!room.isHost&&playback&&playback.browsing&&!(previous.playback&&previous.playback.browsing)) addRoomSystemLine(room.data.host+" is choosing what to watch next.","film");
     if(!room.isHost&&previous.playback&&playback&&!playback.browsing&&previous.playback.key===playback.key&&previous.playback.seq!==playback.seq){
-      if(playback.paused&&!previous.playback.paused) addRoomSystemLine("⏸ "+room.data.host+" paused"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
-      else if(!playback.paused&&previous.playback.paused) addRoomSystemLine("▶ "+room.data.host+" pressed play"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".");
-      else if(!playback.paused) addRoomSystemLine("⏩ "+room.data.host+" skipped to "+formatClock(playback.pos)+".");
+      if(playback.paused&&!previous.playback.paused) addRoomSystemLine(room.data.host+" paused"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".","pause");
+      else if(!playback.paused&&previous.playback.paused) addRoomSystemLine(room.data.host+" pressed play"+(playback.pos!=null?" at "+formatClock(playback.pos):"")+".","play");
+      else if(!playback.paused) addRoomSystemLine(room.data.host+" skipped to "+formatClock(playback.pos)+".","forward");
     }
   }
   if(room.isHost&&!wasHost){
@@ -3219,11 +3236,11 @@ function reloadPlayerAt(seconds){
 }
 
 // ---- guests: follow the host ----
-function showRoomOverlay(icon,text,reason){
+function showRoomOverlay(iconName,text,reason){
   if(!room) return;
   room.holdReason=reason;
   roomOverlay.classList.remove("is-cue");
-  roomOverlayIcon.textContent=icon;
+  setIcon(roomOverlayIcon,iconName);
   roomOverlayText.textContent=text;
   roomOverlay.classList.toggle("is-solid",reason!=="starting");
   roomOverlay.hidden=false;
@@ -3243,10 +3260,10 @@ function holdGuestPlayer(reason,pos){
   hideLoadingSpinner();
   hideUnavailable();
   const host=room.data?room.data.host:"the host";
-  if(reason==="paused") showRoomOverlay("⏸","Paused by "+host+(pos!=null?" at "+formatClock(pos):""),reason);
-  else if(reason==="joining") showRoomOverlay("👥","Joining "+host+"…",reason);
-  else if(reason==="browsing") showRoomOverlay("🍿",host+" is picking something to watch…",reason);
-  else showRoomOverlay("⏳","Waiting for "+host+" to press play",reason);
+  if(reason==="paused") showRoomOverlay("pause","Paused by "+host+(pos!=null?" at "+formatClock(pos):""),reason);
+  else if(reason==="joining") showRoomOverlay("users","Joining "+host+"…",reason);
+  else if(reason==="browsing") showRoomOverlay("film",host+" is picking something to watch…",reason);
+  else showRoomOverlay("hourglass","Waiting for "+host+" to press play",reason);
 }
 function stopCue(){
   if(!room) return;
@@ -3260,9 +3277,9 @@ function runCue(){
   const left=(room.cueAt-Date.now())/1000;
   if(left>0.15){
     roomOverlayIcon.textContent=String(Math.ceil(left));
-    roomOverlayText.textContent="Tap ▶ in the player when this hits 0";
+    roomOverlayText.textContent="Tap play in the player when this hits 0";
   }else{
-    roomOverlayIcon.textContent="▶";
+    setIcon(roomOverlayIcon,"play");
     roomOverlayText.textContent="Tap play now!";
   }
 }
@@ -3295,7 +3312,7 @@ function loadGuestAt(hostPos,why){
     },150);
     return;
   }
-  showRoomOverlay("▶",why==="drift"?"Catching up with "+room.data.host+"…":"Starting with "+room.data.host+" at "+formatClock(target)+"…","starting");
+  showRoomOverlay("play",why==="drift"?"Catching up with "+room.data.host+"…":"Starting with "+room.data.host+" at "+formatClock(target)+"…","starting");
   setTimeout(()=>{ if(room&&room.holdReason==="starting") hideRoomOverlay(); },2500);
 }
 function guestTick(){
@@ -3338,7 +3355,7 @@ function guestTick(){
     if(mine==null||!room.myState||room.myState.paused||Math.abs(mine-target)>2.5){
       loadGuestAt(target,"sync");
     }else{
-      showRoomOverlay("▶","Synced with "+(room.data.host||"host"),"starting");
+      showRoomOverlay("sync","Synced with "+(room.data.host||"host"),"starting");
       setTimeout(()=>{ if(room&&room.holdReason==="starting") hideRoomOverlay(); },1400);
     }
     return;
@@ -3384,14 +3401,14 @@ function hostSyncEveryone(){
 function hostSetMuted(user,muted){
   if(!room||!room.isHost||!window.weflixRooms) return;
   window.weflixRooms.update(room.code,{muted:{[user]:muted?Date.now():0},updatedAt:Date.now()}).catch(()=>{});
-  addRoomSystemLine((muted?"🔇 You muted ":"🔊 You unmuted ")+user+".");
+  addRoomSystemLine((muted?"You muted ":"You unmuted ")+user+".",muted?"volume-x":"volume");
 }
 function hostKick(user){
   if(!room||!room.isHost||!window.weflixRooms||user===room.user) return;
   const now=Date.now();
   window.weflixRooms.update(room.code,{kicked:{[user]:now},updatedAt:now}).catch(()=>{});
   window.weflixRooms.setMember(room.code,user,{leftAt:now}).catch(()=>{});
-  addRoomSystemLine("🚪 You removed "+user+" from the room.");
+  addRoomSystemLine("You removed "+user+" from the room.","logout");
 }
 function hostMakeHost(user){
   if(!room||!room.isHost||!window.weflixRooms||user===room.user) return;
@@ -3407,7 +3424,7 @@ function showRoomPanel(code){
   roomMessagesEl.replaceChildren();
   roomHintEl.textContent="";
   roomMembersEl.dataset.code=code;
-  watchTogetherBtn.textContent="👥 Room "+code;
+  setIcon(watchTogetherBtn,"users","Room "+code);
   watchTogetherBtn.classList.add("is-active");
   updateRoomPill();
 }
@@ -3419,7 +3436,7 @@ function hideRoomPanel(){
   roomChatInput.disabled=false;
   roomChatSend.disabled=false;
   roomChatInput.placeholder="Say something…";
-  watchTogetherBtn.textContent="👥 Watch together";
+  setIcon(watchTogetherBtn,"users","Watch together");
   watchTogetherBtn.classList.remove("is-active");
   if(roomPill) roomPill.hidden=true;
 }
@@ -3440,7 +3457,7 @@ function makeChipButton(label,title,handler){
   const button=document.createElement("button");
   button.type="button";
   button.className="room-member-action";
-  button.textContent=label;
+  setIcon(button,label);
   button.title=title;
   button.setAttribute("aria-label",title);
   button.addEventListener("click",event=>{ event.stopPropagation(); handler(button); });
@@ -3473,12 +3490,12 @@ function renderRoomMembers(){
       text.append(name,status);
       const actions=document.createElement("div");
       actions.className="room-member-actions";
-      const muteBtn=makeChipButton("🔇","Mute in chat",()=>hostSetMuted(user,!isMutedIn(room.data,user)));
-      const hostBtn=makeChipButton("👑","Make host",()=>hostMakeHost(user));
-      const kickBtn=makeChipButton("✕","Remove from room",button=>{
+      const muteBtn=makeChipButton("volume-x","Mute in chat",()=>hostSetMuted(user,!isMutedIn(room.data,user)));
+      const hostBtn=makeChipButton("crown","Make host",()=>hostMakeHost(user));
+      const kickBtn=makeChipButton("x","Remove from room",button=>{
         if(button.dataset.confirm!=="1"){
           button.dataset.confirm="1"; button.textContent="Remove?"; button.classList.add("is-confirm");
-          setTimeout(()=>{ button.dataset.confirm=""; button.textContent="✕"; button.classList.remove("is-confirm"); },3000);
+          setTimeout(()=>{ button.dataset.confirm=""; setIcon(button,"x"); button.classList.remove("is-confirm"); },3000);
           return;
         }
         hostKick(user);
@@ -3492,22 +3509,28 @@ function renderRoomMembers(){
     const avatarKey=JSON.stringify(avatar||null);
     if(chip.avatarKey!==avatarKey){ chip.avatarKey=avatarKey; renderAvatarInto(chip.picture,avatar,user); }
     const muted=isMutedIn(data,user);
-    chip.name.textContent=user+(isMe?" (you)":"")+(user===hostName?" 👑":"")+(muted?" 🔇":"");
+    const nameKey=user+"|"+isMe+"|"+(user===hostName)+"|"+muted;
+    if(chip.nameKey!==nameKey){
+      chip.nameKey=nameKey;
+      chip.name.replaceChildren(document.createTextNode(user+(isMe?" (you)":"")));
+      if(user===hostName) chip.name.append(icon("crown","ico-tag ico-gold"));
+      if(muted) chip.name.append(icon("volume-x","ico-tag"));
+    }
     chip.actions.hidden=!room.isHost||isMe;
-    chip.muteBtn.textContent=muted?"🔊":"🔇";
+    if(chip.muteState!==muted){ chip.muteState=muted; setIcon(chip.muteBtn,muted?"volume":"volume-x"); }
     chip.muteBtn.title=chip.muteBtn.ariaLabel=muted?"Unmute in chat":"Mute in chat";
     const position=isMe?myPosition():memberPosition(member);
     const paused=isMe?(room.myState?room.myState.paused:true):member.paused;
     const key=isMe?myKey:member.key;
     let statusText;
-    if(user===hostName&&data.playback&&data.playback.browsing) statusText="🍿 choosing what's next";
+    if(user===hostName&&data.playback&&data.playback.browsing) statusText="choosing what's next";
     else if(isMe&&!activeItem) statusText="browsing";
     else if(key&&hostKey&&key!==hostKey) statusText="switching…";
-    else if(!isMe&&user!==hostName&&pb&&pb.paused) statusText="⏸ held by host";
-    else if(isMe&&!room.isHost&&room.holdReason&&room.holdReason!=="starting") statusText=room.holdReason==="paused"?"⏸ held by host":"waiting for host";
+    else if(!isMe&&user!==hostName&&pb&&pb.paused) statusText="paused by host";
+    else if(isMe&&!room.isHost&&room.holdReason&&room.holdReason!=="starting") statusText=room.holdReason==="paused"?"paused by host":"waiting for host";
     else if(position==null) statusText="not started yet";
     else{
-      statusText=(paused?"⏸ ":"▶ ")+formatClock(position);
+      statusText=(paused?"Paused · ":"Playing · ")+formatClock(position);
       if(user!==hostName&&pb&&!pb.paused&&!paused){
         const diff=position-pb.pos;
         statusText+=Math.abs(diff)<3?" · in sync":" · "+Math.round(Math.abs(diff))+"s "+(diff<0?"behind":"ahead");
@@ -3534,7 +3557,8 @@ function renderRoomMessages(){
     const line=document.createElement("div");
     if(entry.system){
       line.className="room-message is-system";
-      line.textContent=entry.text;
+      if(entry.iconName) line.append(icon(entry.iconName));
+      const textNode=document.createElement("span"); textNode.textContent=entry.text; line.append(textNode);
       return line;
     }
     const isMe=entry.user===room.user;
@@ -3567,7 +3591,7 @@ roomSyncAllBtn.addEventListener("click",hostSyncEveryone);
 roomCopyBtn.addEventListener("click",()=>{
   if(!room) return;
   const link=location.origin+location.pathname+"?room="+room.code;
-  const done=()=>{ roomCopyBtn.textContent="Link copied ✓"; setTimeout(()=>{ roomCopyBtn.textContent="Copy invite link"; },2200); };
+  const done=()=>{ roomCopyBtn.textContent="Link copied"; setTimeout(()=>{ roomCopyBtn.textContent="Copy invite link"; },2200); };
   if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done).catch(()=>showRoomHint("Invite link: "+link,20000));
   else showRoomHint("Invite link: "+link,20000);
 });
@@ -3854,13 +3878,13 @@ function makeScheduleRow(entry){
   action.type="button";
   action.className="schedule-action";
   if(aired){
-    action.textContent="▶ Watch";
+    setIcon(action,"play","Watch");
     action.setAttribute("aria-label","Watch "+entry.item.title+" episode "+entry.episode);
     action.addEventListener("click",()=>openPlayer(entry.item,{episodeNumber:entry.episode}));
   }else{
     const updateListButton=()=>{
       const inList=Boolean(watchlist[watchlistKey(entry.item)]);
-      action.textContent=inList?"✓ My List":"+ My List";
+      setIcon(action,inList?"check":"plus","My List");
       action.classList.toggle("is-active",inList);
     };
     updateListButton();
@@ -4039,13 +4063,13 @@ function onFriendsChanged(raw){
   const incoming=Object.values(next).filter(entry=>entry.status==="incoming").map(entry=>entry.user);
   if(social.knownIncoming){
     const fresh=incoming.filter(name=>!social.knownIncoming.includes(name));
-    if(fresh.length) showSocialToast("👋 Friend request","“"+fresh[0]+"” wants to be friends"+(fresh.length>1?" (+"+(fresh.length-1)+" more)":"")+".",[{label:"View",primary:true,run:()=>{ location.href="?view=friends"; }},{label:"Later"}]);
+    if(fresh.length) showSocialToast("Friend request","“"+fresh[0]+"” wants to be friends"+(fresh.length>1?" (+"+(fresh.length-1)+" more)":"")+".",[{label:"View",primary:true,run:()=>{ location.href="?view=friends"; }},{label:"Later"}],false,"user-plus");
   }
   social.knownIncoming=incoming;
   // someone accepted your request
   Object.values(next).forEach(entry=>{
     const before=social.friends[entry.user];
-    if(before&&before.status==="outgoing"&&entry.status==="friends") showSocialToast("🎉 New friend",entry.user+" accepted your friend request.",[{label:"Open Our List",primary:true,run:()=>{ location.href="?view=ours&with="+encodeURIComponent(entry.user); }},{label:"OK"}]);
+    if(before&&before.status==="outgoing"&&entry.status==="friends") showSocialToast("New friend",entry.user+" accepted your friend request.",[{label:"Open Our List",primary:true,run:()=>{ location.href="?view=ours&with="+encodeURIComponent(entry.user); }},{label:"OK"}],false,"sparkle");
   });
   social.friends=next;
   // listen to each friend's profile (avatar + online) and each shared list
@@ -4135,7 +4159,7 @@ async function sendFriendRequest(rawName){
   try{ accounts=await window.weflixAuth.getPasswordOverrides(); }catch{ say("Couldn't reach the server — try again in a moment.",true); return; }
   const name=findCanonicalUsername(typed,accounts);
   if(!name){ say("There's no WeFlix account called “"+typed.slice(0,40)+"”.",true); return; }
-  if(name===me){ say("That's you 🙂",true); return; }
+  if(name===me){ say("That's you.",true); return; }
   const existing=social.friends[name];
   if(existing&&existing.status==="friends"){ say("You're already friends with "+name+".",false); return; }
   if(existing&&existing.status==="outgoing"){ say("Request already sent — waiting for "+name+" to accept.",false); return; }
@@ -4221,7 +4245,7 @@ async function ourListRate(friend,item,rating){
 // ---- Watching together counts automatically ----
 // Called every second from the watch-together room. Time only counts while you and a friend are
 // both playing the same title. Past the threshold it's saved to your Our List as watched
-// together, and you're asked for a 👍/👎 when you move on.
+// together, and you are asked to rate it (thumbs up/down) when you move on.
 function socialRoomTick(){
   if(!room||!social.user||!activeItem||!room.myState||room.myState.paused) return;
   const myKey=roomKeyFor(activeItem,currentSelection());
@@ -4249,24 +4273,27 @@ function flushRatePrompts(){
   const entry=ourListFor(next.friend)[watchlistKey(next.item)];
   if(entry&&entry.ratings[social.user]){ flushRatePrompts(); return; }
   const verb=next.item.type==="Movie"?"How was":"How's";
-  showSocialToast("🍿 You watched this with "+next.friend,verb+" “"+next.item.title+"”"+(next.item.type==="Movie"?"?":" so far?"),[
-    {label:"👍 Liked it",primary:true,run:()=>{ ourListRate(next.friend,next.item,RATE_LIKE); setTimeout(flushRatePrompts,600); }},
-    {label:"👎 Not for me",run:()=>{ ourListRate(next.friend,next.item,RATE_DISLIKE); setTimeout(flushRatePrompts,600); }},
+  showSocialToast("You watched this with "+next.friend,verb+" “"+next.item.title+"”"+(next.item.type==="Movie"?"?":" so far?"),[
+    {label:"Liked it",icon:"thumb-up",primary:true,run:()=>{ ourListRate(next.friend,next.item,RATE_LIKE); setTimeout(flushRatePrompts,600); }},
+    {label:"Not for me",icon:"thumb-down",run:()=>{ ourListRate(next.friend,next.item,RATE_DISLIKE); setTimeout(flushRatePrompts,600); }},
     {label:"Later",run:()=>setTimeout(flushRatePrompts,600)}
-  ],true);
+  ],true,"film");
 }
 
 // ---- small toast for requests and rating prompts ----
-function showSocialToast(title,text,actions,sticky){
+function showSocialToast(title,text,actions,sticky,iconName){
   if(!socialToast) return;
-  socialToast.querySelector(".social-toast-title").textContent=title;
+  const titleEl=socialToast.querySelector(".social-toast-title");
+  titleEl.replaceChildren();
+  if(iconName){ const badge=document.createElement("span"); badge.className="social-toast-icon"; badge.append(icon(iconName)); titleEl.append(badge); }
+  titleEl.append(document.createTextNode(title));
   socialToast.querySelector(".social-toast-text").textContent=text;
   const actionsEl=socialToast.querySelector(".social-toast-actions");
   actionsEl.replaceChildren(...(actions||[]).map(action=>{
     const button=document.createElement("button");
     button.type="button";
     button.className="social-toast-btn"+(action.primary?" is-primary":"");
-    button.textContent=action.label;
+    if(action.icon) setIcon(button,action.icon,action.label); else button.textContent=action.label;
     button.addEventListener("click",()=>{ hideSocialToast(); if(action.run) action.run(); });
     return button;
   }));
@@ -4517,7 +4544,8 @@ function socialButton(label,className,handler){
   const button=document.createElement("button");
   button.type="button";
   button.className="social-btn"+(className?" "+className:"");
-  button.textContent=label;
+  if(label&&typeof label==="object"){ setIcon(button,label.icon,label.text); if(!label.text) button.classList.add("is-icon"); }
+  else button.textContent=label;
   button.addEventListener("click",event=>{ event.stopPropagation(); handler(button); });
   return button;
 }
@@ -4581,8 +4609,8 @@ function renderFriendsPage(){
     text.append(title,presence,stats);
     const actions=document.createElement("div"); actions.className="friend-actions";
     actions.append(
-      socialButton("Our List","is-primary",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); }),
-      socialButton("💬 Message","",()=>openChat(name)),
+      socialButton({icon:"users",text:"Our List"},"is-primary",()=>{ location.href="?view=ours&with="+encodeURIComponent(name); }),
+      socialButton({icon:"chat",text:"Message"},"",()=>openChat(name)),
       confirmButton("Remove","Remove friend?",()=>removeFriend(name))
     );
     card.append(makeFriendAvatar(name,"avatar-lg"),text,actions);
@@ -4599,8 +4627,8 @@ function oursCard(entry,friend,mode){
     who.textContent="Added by "+(entry.addedBy===social.user?"you":entry.addedBy||friend);
     const actions=document.createElement("div"); actions.className="ours-card-actions";
     actions.append(
-      socialButton("✓ Watched","",()=>ourListSetWatched(friend,entry.item,true)),
-      socialButton("✕","is-ghost",()=>ourListRemove(friend,entry.key))
+      socialButton({icon:"check",text:"Watched"},"",()=>ourListSetWatched(friend,entry.item,true)),
+      socialButton({icon:"x"},"is-ghost",()=>ourListRemove(friend,entry.key))
     );
     actions.lastChild.title="Remove from Our List";
     foot.append(who,actions);
@@ -4608,12 +4636,14 @@ function oursCard(entry,friend,mode){
     const mine=ratingFrom(entry,social.user);
     const theirs=ratingFrom(entry,friend);
     const rateRow=document.createElement("div"); rateRow.className="ours-rate";
-    const like=socialButton("👍","ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(friend,entry.item,mine===RATE_LIKE?null:RATE_LIKE));
-    const dislike=socialButton("👎","ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(friend,entry.item,mine===RATE_DISLIKE?null:RATE_DISLIKE));
+    const like=socialButton({icon:"thumb-up"},"ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(friend,entry.item,mine===RATE_LIKE?null:RATE_LIKE));
+    const dislike=socialButton({icon:"thumb-down"},"ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(friend,entry.item,mine===RATE_DISLIKE?null:RATE_DISLIKE));
     like.title="I liked it"; dislike.title="Not for me";
     const theirsEl=document.createElement("small");
     theirsEl.className="ours-theirs";
-    theirsEl.textContent=friend+": "+(theirs===RATE_LIKE?"👍":theirs===RATE_DISLIKE?"👎":"not rated");
+    theirsEl.className="ours-theirs"+(theirs===RATE_LIKE?" is-like":theirs===RATE_DISLIKE?" is-dislike":"");
+    if(theirs) theirsEl.append(icon(theirs===RATE_LIKE?"thumb-up":"thumb-down"));
+    theirsEl.append(document.createTextNode(theirs===RATE_LIKE?friend+" liked it":theirs===RATE_DISLIKE?friend+" didn't":friend+" hasn't rated"));
     rateRow.append(like,dislike,theirsEl);
     const meta=document.createElement("small");
     meta.textContent=(entry.together?"Watched together":"Watched")+(entry.lastEpisode?" · "+entry.lastEpisode:"");
@@ -4656,7 +4686,7 @@ async function renderOursPage(){
   const watchedEl=document.querySelector("#oursWatched");
   document.querySelector("#oursQueueSection").hidden=!queue.length&&Boolean(query);
   document.querySelector("#oursWatchedSection").hidden=!watched.length&&Boolean(query);
-  queueEl.replaceChildren(...(queue.length?queue.map(entry=>oursCard(entry,friend,"queue")):[emptyNote("Nothing queued yet — use the 👥 button on any title to add it here.")]));
+  queueEl.replaceChildren(...(queue.length?queue.map(entry=>oursCard(entry,friend,"queue")):[emptyNote("Nothing queued yet. Open any title and use the friends button next to Play to add it here.")]));
   watchedEl.replaceChildren(...(watched.length?watched.map(entry=>oursCard(entry,friend,"watched")):[emptyNote("Titles you watch together (10+ minutes in a watch-together room) show up here automatically.")]));
   // recommendations
   const version=++oursRecVersion;
@@ -4675,11 +4705,11 @@ async function renderOursPage(){
     recsEl.replaceChildren(...(shown.length?shown.map(pick=>{
       const card=makeCard(pick.item,true);
       const reason=document.createElement("small"); reason.className="ours-reason"; reason.textContent=pick.reason;
-      const add=socialButton("+ Our List","is-ghost ours-add",async button=>{ button.disabled=true; button.textContent="Adding…"; await ourListAdd(friend,pick.item); });
+      const add=socialButton({icon:"plus",text:"Our List"},"is-ghost ours-add",async button=>{ button.disabled=true; setIcon(button,"check","Added"); await ourListAdd(friend,pick.item); });
       card.append(reason,add);
       return card;
     }):[emptyNote(query?"No picks match that.":"Not enough to go on yet — rate a few titles you've watched.")]));
-    recNote.textContent="Learning from "+basedOn+(basedOn===1?" title":" titles")+" you share · the more you watch and rate 👍/👎, the sharper these get";
+    recNote.textContent="Learning from "+basedOn+(basedOn===1?" title":" titles")+" you share · the more you watch and rate together, the sharper these get";
     if(picks[0]&&!query){
       renderHero(picks[0].item);
       heroEyebrow.textContent="PICKED FOR YOU & "+friend.toUpperCase();
@@ -4711,7 +4741,7 @@ async function buildPairHomeRow(type){
   return row?[row]:[];
 }
 
-// ---- 👥 button in the info panel: add to / manage Our List with a friend ----
+// ---- friends button in the info panel: add to / manage Our List with a friend ----
 const infoOursBtn=document.querySelector("#infoOursBtn");
 const infoOursMenu=document.querySelector("#infoOursMenu");
 function refreshInfoOursButton(){
@@ -4736,22 +4766,22 @@ function renderInfoOursMenu(){
     label.append(makeFriendAvatar(name,"avatar-xs"),document.createTextNode(" "+name));
     const actions=document.createElement("div"); actions.className="ours-menu-actions";
     if(!entry){
-      actions.append(socialButton("+ Add","is-primary",()=>ourListAdd(name,infoItem)));
+      actions.append(socialButton({icon:"plus",text:"Add"},"is-primary",()=>ourListAdd(name,infoItem)));
     }else{
       const mine=ratingFrom(entry,social.user);
       if(entry.watched){
         actions.append(
-          socialButton("👍","ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(name,infoItem,mine===RATE_LIKE?null:RATE_LIKE)),
-          socialButton("👎","ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(name,infoItem,mine===RATE_DISLIKE?null:RATE_DISLIKE))
+          socialButton({icon:"thumb-up"},"ours-rate-btn"+(mine===RATE_LIKE?" is-on":""),()=>ourListRate(name,infoItem,mine===RATE_LIKE?null:RATE_LIKE)),
+          socialButton({icon:"thumb-down"},"ours-rate-btn"+(mine===RATE_DISLIKE?" is-on is-bad":""),()=>ourListRate(name,infoItem,mine===RATE_DISLIKE?null:RATE_DISLIKE))
         );
-      }else actions.append(socialButton("✓ Watched","",()=>ourListSetWatched(name,infoItem,true,true)));
-      actions.append(socialButton("✕","is-ghost",()=>ourListRemove(name,key)));
+      }else actions.append(socialButton({icon:"check",text:"Watched"},"",()=>ourListSetWatched(name,infoItem,true,true)));
+      actions.append(socialButton({icon:"x"},"is-ghost",()=>ourListRemove(name,key)));
     }
-    const send=socialButton("💬","is-ghost",async button=>{
+    const send=socialButton({icon:"send"},"is-ghost",async button=>{
       button.disabled=true;
       const ok=await shareTitleWith(name,infoItem);
-      button.textContent=ok?"✓ Sent":"✕";
-      setTimeout(()=>{ button.textContent="💬"; button.disabled=false; },1800);
+      setIcon(button,ok?"check":"x",ok?"Sent":"");
+      setTimeout(()=>{ setIcon(button,"send"); button.disabled=false; },1800);
     });
     send.title="Send this to "+name+" in Messages";
     actions.prepend(send);
@@ -4933,10 +4963,10 @@ function markChatRead(friend){
   updateChatBadge();
 }
 function previewText(message){
-  if(!message) return "Say hi 👋";
+  if(!message) return "Say hi";
   const prefix=message.from===social.user?"You: ":"";
-  if(message.kind==="title") return prefix+"🎬 "+message.item.title;
-  if(message.kind==="room") return prefix+"👥 Watch-together invite";
+  if(message.kind==="title") return prefix+"Sent “"+message.item.title+"”";
+  if(message.kind==="room") return prefix+"Watch-together invite";
   return prefix+message.text;
 }
 function chatTime(ts){
@@ -5010,13 +5040,13 @@ function renderConversation(friend){
   chatTitleEl.append(presence);
   if(chatInviteBtn){
     chatInviteBtn.hidden=!room;
-    chatInviteBtn.textContent=room?"👥 Invite to room "+room.code:"";
+    if(room) setIcon(chatInviteBtn,"users","Invite to room "+room.code);
   }
   const list=chat.messages[friend]||[];
   const nearBottom=chatMessagesEl.scrollHeight-chatMessagesEl.scrollTop-chatMessagesEl.clientHeight<60;
   if(!list.length){
     const empty=document.createElement("p"); empty.className="chat-empty";
-    empty.textContent="No messages yet — say hi, or send a title from its 👥 menu.";
+    empty.textContent="No messages yet. Say hi, or send a title from its friends button.";
     chatMessagesEl.replaceChildren(empty);
     return;
   }
@@ -5052,7 +5082,7 @@ function renderConversation(friend){
       bubble.append(text);
       if(!mine){
         const join=document.createElement("button"); join.type="button"; join.className="social-btn is-primary";
-        join.textContent="Join room "+message.code;
+        setIcon(join,"users","Join room "+message.code);
         join.addEventListener("click",()=>{ closeChat(); joinRoom(message.code); });
         bubble.append(join);
       }
@@ -5109,10 +5139,10 @@ function watchTheirRead(friend){
 function notifyChat(friend,message){
   if(chat.notified[message.id]) return;
   chat.notified[message.id]=true;
-  showSocialToast("💬 "+friend,previewText(message).slice(0,140),[
+  showSocialToast(friend,previewText(message).slice(0,140),[
     {label:"Reply",primary:true,run:()=>openChat(friend)},
     {label:"Later"}
-  ]);
+  ],false,"chat");
 }
 
 chatToggle?.addEventListener("click",()=>{ if(chatDock.hidden) openChat(); else closeChat(); });
@@ -5126,7 +5156,7 @@ chatForm?.addEventListener("submit",async event=>{
   chatInput.value="";
   chatInput.style.height="";
   const ok=await sendChat(friend,{kind:"text",text});
-  if(!ok){ chatInput.value=text; showSocialToast("💬 Not sent","That message didn't send — check your connection.",[{label:"OK"}]); }
+  if(!ok){ chatInput.value=text; showSocialToast("Not sent","That message didn't send — check your connection.",[{label:"OK"}],false,"chat"); }
 });
 chatInput?.addEventListener("keydown",event=>{
   if(event.key==="Enter"&&!event.shiftKey){ event.preventDefault(); chatForm.requestSubmit(); }

@@ -703,3 +703,53 @@ nav a{white-space:nowrap}
   .friend-card>.avatar{width:62px;height:62px}
   .friend-card .friend-actions{width:auto}
 }
+
+/* ===== Icon set (replaces emoji everywhere) ===== */
+.ico{width:1.15em;height:1.15em;flex-shrink:0;display:inline-block;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+/* buttons that hold an icon + label line them up neatly */
+.surprise-btn,.watch-together-btn,.room-btn,.schedule-action,.social-btn,.social-toast-btn,.chat-invite,.room-member-action,.icon-btn,.info-mute-btn,.chat-send,.chat-icon-btn,.chat-toggle,#activityToastClose,.social-toast-close,.episode-still-play,.episode-chevron{display:inline-flex;align-items:center;justify-content:center;gap:.45em}
+.button .ico{width:1.25em;height:1.25em}
+.button-primary .ico-play{width:1.1em;height:1.1em;margin-left:-2px}
+.surprise-btn .ico{width:1.2em;height:1.2em}
+.surprise-btn.is-rolling .ico{animation:icoRoll .6s ease-in-out infinite}
+@keyframes icoRoll{0%{transform:rotate(0)}50%{transform:rotate(180deg) scale(.9)}100%{transform:rotate(360deg)}}
+.search-icon{top:50%;transform:translateY(-50%);font-size:18px;display:flex}
+.filter-caret{display:inline-flex}
+.filter-caret .ico{width:14px;height:14px;stroke-width:2.2}
+.poster-play-btn .ico{width:15px;height:15px;margin-left:2px}
+.poster-bookmark-btn .ico{width:15px;height:15px;stroke-width:2.4}
+.icon-btn .ico{width:19px;height:19px}
+.icon-btn .ico-plus,.icon-btn .ico-check{stroke-width:2.3}
+.info-mute-btn .ico{width:18px;height:18px}
+.episode-still-play .ico{width:26px;height:26px;filter:drop-shadow(0 2px 6px #000a)}
+.episode-chevron .ico{width:16px;height:16px;stroke-width:2.4}
+.badge-rating{display:inline-flex;align-items:center;gap:4px}
+.badge-rating .ico{width:12px;height:12px;color:#f5c518}
+.room-countdown span .ico{width:64px;height:64px;stroke-width:1.6;filter:drop-shadow(0 6px 24px #e50914aa)}
+.room-countdown.is-cue span .ico{width:40px;height:40px}
+.room-member-action .ico{width:14px;height:14px}
+.ico-tag{width:13px;height:13px;margin-left:5px;vertical-align:-2px;color:#a9acb6}
+.ico-gold{color:#f5c26b}
+.room-message.is-system{display:flex;align-items:center;justify-content:center;gap:6px}
+.room-message.is-system .ico{width:13px;height:13px;color:#a9acb6;stroke-width:2}
+.chat-toggle .ico{width:21px;height:21px}
+.chat-send .ico{width:17px;height:17px;margin-left:-1px}
+.chat-icon-btn .ico{width:15px;height:15px;stroke-width:2.3}
+.social-toast-close .ico,#activityToastClose .ico{width:14px;height:14px;stroke-width:2.3}
+.social-btn .ico{width:15px;height:15px;stroke-width:2.1}
+.social-btn.is-icon{padding:6px;width:32px;height:32px}
+.ours-rate-btn .ico{width:15px;height:15px}
+.ours-theirs{display:inline-flex;align-items:center;gap:4px}
+.ours-theirs .ico{width:13px;height:13px}
+.ours-theirs.is-like{color:#46d369}
+.ours-theirs.is-dislike{color:#ff8a8f}
+.social-toast-title{display:flex;align-items:center;gap:10px}
+.social-toast-icon{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#e50914,#7a0610);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 4px 14px #e5091455}
+.social-toast-icon .ico{width:16px;height:16px;color:#fff;stroke-width:2.1}
+.social-toast-btn .ico{width:15px;height:15px}
+.schedule-action .ico{width:14px;height:14px}
+.watch-together-btn .ico{width:16px;height:16px}
+.room-btn .ico{width:14px;height:14px;stroke-width:2.1}
+/* classic profile pictures: a white glyph on the gradient */
+.avatar .avatar-glyph{width:58%;height:58%;color:#fff;stroke-width:1.7;filter:drop-shadow(0 2px 4px #0005)}
+.avatar-xs .avatar-glyph,.avatar-sm .avatar-glyph{stroke-width:2.1}

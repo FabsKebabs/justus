@@ -20,9 +20,58 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261216181547">
+  <link rel="stylesheet" href="style.css?v=20261216182745">
 </head>
 <body>
+  <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72L9 4.34a1 1 0 0 0-1.5.86z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.8" y="4.5" width="4.2" height="15" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.3 4.3L19 7.2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.6 15.6l4.6 4.6"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.4c0 4.1-3.6 7.4-8 7.4a8.9 8.9 0 0 1-3.4-.66L4.2 19.8l1.4-3.7A7 7 0 0 1 4 11.4C4 7.3 7.6 4 12 4s8 3.3 8 7.4z"/><path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" stroke-width="2.6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.3" r="3.4"/><path d="M2.8 19.6c.6-3.3 3.2-5.5 6.2-5.5s5.6 2.2 6.2 5.5"/><path d="M15.6 5.2a3.4 3.4 0 0 1 0 6.3M17.7 14.3c1.9.8 3.1 2.6 3.5 5.3"/></symbol>
+    <symbol id="i-user-plus" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.8 19.5c.6-3.2 3.1-5.3 6.2-5.3s5.6 2.1 6.2 5.3"/><path d="M18.5 8.2v6M15.5 11.2h6"/></symbol>
+    <symbol id="i-thumb-up" viewBox="0 0 24 24"><path d="M7.2 10.6v8.9H4.6a1 1 0 0 1-1-1v-6.9a1 1 0 0 1 1-1h2.6z"/><path d="M7.2 10.6l3.5-6.2a1.8 1.8 0 0 1 3.3 1.3l-.8 3.5h5a2 2 0 0 1 2 2.4l-1.3 6.3a2 2 0 0 1-2 1.6H7.2"/></symbol>
+    <symbol id="i-thumb-down" viewBox="0 0 24 24"><g transform="matrix(1 0 0 -1 0 24)"><path d="M7.2 10.6v8.9H4.6a1 1 0 0 1-1-1v-6.9a1 1 0 0 1 1-1h2.6z"/><path d="M7.2 10.6l3.5-6.2a1.8 1.8 0 0 1 3.3 1.3l-.8 3.5h5a2 2 0 0 1 2 2.4l-1.3 6.3a2 2 0 0 1-2 1.6H7.2"/></g></symbol>
+    <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.6"/><circle cx="8.6" cy="8.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="8.6" cy="15.4" r="1.25" fill="currentColor" stroke="none"/><circle cx="15.4" cy="15.4" r="1.25" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.5 11.6L19.6 4.4l-5.1 15.3-3-6.2-7-1.9z"/><path d="M11.5 13.5l8.1-9.1"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.6v4.6h-4.6"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M4.6 10.2a7.6 7.6 0 0 1 13.2-3.6M19.4 13.8a7.6 7.6 0 0 1-13.2 3.6"/><path d="M18.3 3.4v3.6h-3.6M5.7 20.6V17h3.6"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.6h3.4l4.6-4v12.8l-4.6-4H4z"/><path d="M15.4 9.2a4 4 0 0 1 0 5.6M17.9 6.6a7.6 7.6 0 0 1 0 10.8"/></symbol>
+    <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M4 9.6h3.4l4.6-4v12.8l-4.6-4H4z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-crown" viewBox="0 0 24 24"><path d="M4 8.2l4.2 3.6L12 5.6l3.8 6.2L20 8.2l-1.6 9.8H5.6z"/><path d="M6 21h12"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.8.85-4.2 4.1 1 5.8L12 16.9l-5.2 2.75 1-5.8-4.2-4.1 5.8-.85z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 24 24"><path d="M4.5 6.8l7 5.2-7 5.2zM12.5 6.8l7 5.2-7 5.2z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6.5 3.8h11M6.5 20.2h11"/><path d="M8 3.8v2c0 2.6 4 4 4 6.2s-4 3.6-4 6.2v2M16 3.8v2c0 2.6-4 4-4 6.2s4 3.6 4 6.2v2"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4.8H6.3a1.5 1.5 0 0 0-1.5 1.5v11.4a1.5 1.5 0 0 0 1.5 1.5H10"/><path d="M14.5 8l4 4-4 4M18.5 12H9.5"/></symbol>
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M11 3.5l1.9 5.4 5.4 1.9-5.4 1.9L11 18.1l-1.9-5.4-5.4-1.9 5.4-1.9z"/><path d="M18.3 15.5l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-.9.9"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l.9-.9"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.6" y="9" width="16.8" height="11" rx="2"/><path d="M3.8 9l-.6-2.5a1 1 0 0 1 .7-1.2L18 2.1a1 1 0 0 1 1.2.7l.6 2.4z"/><path d="M8.2 4.6l2.4 3.1M13.3 3.4l2.4 3.1"/></symbol>
+    <symbol id="i-popcorn" viewBox="0 0 24 24"><path d="M5.8 9.6l1.7 10.6h9l1.7-10.6z"/><path d="M9.7 9.9l.6 10.2M14.3 9.9l-.6 10.2"/><path d="M6.3 9.6a2.3 2.3 0 0 1 2.1-3.3 2.6 2.6 0 0 1 4.7-1.3 2.4 2.4 0 0 1 4 1.5 2.2 2.2 0 0 1 .7 3.1"/></symbol>
+    <!-- profile-picture badges -->
+    <symbol id="i-ghost" viewBox="0 0 24 24"><path d="M6 19.8V11a6 6 0 0 1 12 0v8.8l-2-1.6-2 1.6-2-1.6-2 1.6-2-1.6z"/><circle cx="9.8" cy="11" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.2" cy="11" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 15c2.4 0 2.4-2 4.8-2s2.4 2 4.8 2 2.4-2 4.8-2 2.4 2 3.6 2"/><path d="M3 19.2c2.4 0 2.4-2 4.8-2s2.4 2 4.8 2 2.4-2 4.8-2 2.4 2 3.6 2"/><path d="M5.5 10.6C6.6 6.4 10.3 4 14.6 4.7c-2 1.4-2.6 3.7-1.5 5.9"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.8L5.6 13.4h5.6L10.4 21.2l7.6-10.6h-5.6z"/></symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 21c-3.9 0-6.6-2.6-6.6-6.1 0-3.7 2.9-5.7 3.9-9.1 1.7 1.2 2.6 2.9 2.7 4.7 1.1-1.4 1.6-2.9 1.4-4.5 2.9 2 5.2 5.4 5.2 8.9C18.6 18.4 15.9 21 12 21z"/><path d="M12 21c-1.6 0-2.8-1.1-2.8-2.6 0-1.7 1.4-2.7 2.8-4.4 1.4 1.7 2.8 2.7 2.8 4.4 0 1.5-1.2 2.6-2.8 2.6z"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19C5 11 10 5.5 19.6 5c-.3 9.6-5.9 14.6-14.6 14z"/><path d="M5 19l8.2-8.2"/></symbol>
+    <symbol id="i-flower" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.3"/><path d="M12 9.7c-1.7-1.7-1.7-4.4 0-6 1.7 1.6 1.7 4.3 0 6zM12 14.3c1.7 1.7 1.7 4.4 0 6-1.7-1.6-1.7-4.3 0-6zM9.7 12c-1.7 1.7-4.4 1.7-6 0 1.6-1.7 4.3-1.7 6 0zM14.3 12c1.7-1.7 4.4-1.7 6 0-1.6 1.7-4.3 1.7-6 0z"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.6 14.6A8.2 8.2 0 0 1 9.4 4.4a8.2 8.2 0 1 0 10.2 10.2z"/></symbol>
+    <symbol id="i-fox" viewBox="0 0 24 24"><path d="M4 4.4l4.5 4.1h7L20 4.4v7.2c0 4.5-3.6 8.1-8 8.1s-8-3.6-8-8.1z"/><path d="M8.6 14l3.4 2.4 3.4-2.4"/><circle cx="9" cy="11.8" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="11.8" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-paw" viewBox="0 0 24 24"><circle cx="6.6" cy="10.3" r="1.8"/><circle cx="10.2" cy="6.4" r="1.8"/><circle cx="13.8" cy="6.4" r="1.8"/><circle cx="17.4" cy="10.3" r="1.8"/><path d="M12 11.6c-2.8 0-5 2.6-5 5.1 0 1.7 1.3 2.8 2.8 2.8.9 0 1.5-.4 2.2-.4s1.3.4 2.2.4c1.5 0 2.8-1.1 2.8-2.8 0-2.5-2.2-5.1-5-5.1z"/></symbol>
+    <symbol id="i-gem" viewBox="0 0 24 24"><path d="M7 4.5h10l4 5L12 20 3 9.5z"/><path d="M3 9.5h18M9.6 4.5L12 20l2.4-15.5"/></symbol>
+    <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M12 2.8c3 2 4.5 5.6 4.5 9.6L14.6 16H9.4l-1.9-3.6C7.5 8.4 9 4.8 12 2.8z"/><circle cx="12" cy="9.6" r="1.6"/><path d="M7.6 12.6L5 15.6l2.6.4M16.4 12.6L19 15.6l-2.6.4M10 19l2 2.2 2-2.2"/></symbol>
+    <symbol id="i-bowl" viewBox="0 0 24 24"><path d="M3.5 12.2h17a8.5 8.5 0 0 1-17 0z"/><path d="M9 20.6h6M8 12.2c-.6-1.6.6-2.6 0-4.4M11.6 12.2c-.6-1.6.6-2.6 0-4.4"/><path d="M14.2 9.6l6.4-5.4M15.8 11l5.2-4.4"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7.6 7.4h8.8a4.5 4.5 0 0 1 4.4 5.4l-.8 4.1a2.4 2.4 0 0 1-4.2 1l-1.7-2.3H9.9l-1.7 2.3a2.4 2.4 0 0 1-4.2-1l-.8-4.1a4.5 4.5 0 0 1 4.4-5.4z"/><path d="M8.2 10.4v3.2M6.6 12h3.2"/><circle cx="15.4" cy="10.9" r="1" fill="currentColor" stroke="none"/><circle cx="17.2" cy="13" r="1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-sword" viewBox="0 0 24 24"><path d="M19.6 4.4l-1 3.6L9 17.5 6.5 15l9.5-9.6z"/><path d="M5 13.4l5.6 5.6M7.1 17l-2.6 2.6"/></symbol>
+    <symbol id="i-cat" viewBox="0 0 24 24"><path d="M5 4.6l3.6 3.6a8.6 8.6 0 0 1 6.8 0L19 4.6v7.8c0 3.9-3.1 7-7 7s-7-3.1-7-7z"/><circle cx="9.3" cy="12.4" r="1" fill="currentColor" stroke="none"/><circle cx="14.7" cy="12.4" r="1" fill="currentColor" stroke="none"/><path d="M11 15.4h2l-1 1z"/></symbol>
+  </svg>
   <div id="authGate" class="auth-gate">
     <div class="auth-box">
       <div class="auth-logo">We<span>Flix</span></div>
@@ -83,7 +132,7 @@
   <div id="joinRoomModal" class="auth-gate settings-modal is-hidden">
     <div class="auth-box">
       <div class="auth-logo">Watch <span>Together</span></div>
-      <p class="auth-tag">Enter the room code someone sent you. To start your own room, open any title and tap “👥 Watch together”.</p>
+      <p class="auth-tag">Enter the room code someone sent you. To start your own room, open any title and tap “Watch together”.</p>
       <form id="joinRoomForm" autocomplete="off">
         <input id="joinRoomCode" type="text" placeholder="Room code (e.g. K7M2QX)" maxlength="6" autocapitalize="characters" spellcheck="false" required>
         <button type="submit">Join room</button>
@@ -96,16 +145,16 @@
   <div id="activityToast" class="activity-toast" hidden>
     <div class="activity-toast-header">
       <span>Since you were last here</span>
-      <button type="button" id="activityToastClose" aria-label="Dismiss">✕</button>
+      <button type="button" id="activityToastClose" aria-label="Dismiss"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <ul id="activityToastList"></ul>
   </div>
 
   <aside class="chat-dock" id="chatDock" aria-label="Messages" hidden>
     <div class="chat-head">
-      <button type="button" class="chat-icon-btn" id="chatBack" aria-label="Back to all chats" hidden>‹</button>
+      <button type="button" class="chat-icon-btn" id="chatBack" aria-label="Back to all chats" hidden><svg class="ico" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
       <div class="chat-title" id="chatTitle">Messages</div>
-      <button type="button" class="chat-icon-btn" id="chatClose" aria-label="Close messages">✕</button>
+      <button type="button" class="chat-icon-btn" id="chatClose" aria-label="Close messages"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="chat-list" id="chatList"></div>
     <div class="chat-convo" id="chatConvo" hidden>
@@ -113,13 +162,13 @@
       <button type="button" class="chat-invite" id="chatInviteBtn" hidden></button>
       <form class="chat-form" id="chatForm" autocomplete="off">
         <textarea id="chatInput" rows="1" maxlength="1000" placeholder="Message…" aria-label="Message"></textarea>
-        <button type="submit" class="chat-send" aria-label="Send">➤</button>
+        <button type="submit" class="chat-send" aria-label="Send"><svg class="ico" aria-hidden="true"><use href="#i-send"/></svg></button>
       </form>
     </div>
   </aside>
 
   <div class="social-toast" id="socialToast" hidden role="status">
-    <button type="button" class="social-toast-close" id="socialToastClose" aria-label="Dismiss">✕</button>
+    <button type="button" class="social-toast-close" id="socialToastClose" aria-label="Dismiss"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
     <strong class="social-toast-title"></strong>
     <p class="social-toast-text"></p>
     <div class="social-toast-actions"></div>
@@ -134,10 +183,10 @@
       <a data-view="schedule" href="?view=schedule">Schedule</a>
       <a data-view="list" href="?view=list&page=1">My List</a>
       <a data-view="friends" href="?view=friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
-      <button type="button" class="chat-toggle" id="chatToggle" aria-label="Messages" hidden>💬<span class="nav-badge" id="chatBadge" hidden></span></button>
+      <button type="button" class="chat-toggle" id="chatToggle" aria-label="Messages" hidden><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-badge" id="chatBadge" hidden></span></button>
       <div class="profile-menu" id="profileMenu">
         <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
-          <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret">▾</span>
+          <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
         </button>
         <div class="profile-dropdown" id="profileDropdown" hidden>
           <button type="button" id="openSettingsBtn">Settings</button>
@@ -146,11 +195,11 @@
         </div>
       </div>
     </nav>
-    <button class="surprise-btn" id="surpriseBtn" type="button" title="Pick something random to watch">🎲 Surprise Me</button>
+    <button class="surprise-btn" id="surpriseBtn" type="button" title="Pick something random to watch"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg><span>Surprise Me</span></button>
     <label class="search-wrap">
       <span class="sr-only">Search this catalog</span>
       <input id="search" type="search" placeholder="Search movies..." autocomplete="off">
-      <span class="search-icon">⌕</span>
+      <span class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
     </label>
   </header>
 
@@ -162,8 +211,8 @@
       <h1 id="heroTitle">Loading…</h1>
       <p class="hero-copy" id="heroMeta"></p>
       <div class="hero-actions">
-        <button class="button button-primary" id="heroPlay" type="button">▶ Play</button>
-        <button class="button button-quiet" id="heroInfo" type="button">ⓘ More Info</button>
+        <button class="button button-primary" id="heroPlay" type="button"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span></button>
+        <button class="button button-quiet" id="heroInfo" type="button"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><span>More Info</span></button>
       </div>
     </div>
   </section>
@@ -179,7 +228,7 @@
         <div class="filter-field filter-multiselect" id="genreFilterField">
           <span class="filter-field-label">Genre</span>
           <button type="button" class="filter-multiselect-btn" id="genreFilterBtn" aria-haspopup="listbox" aria-expanded="false">
-            <span id="genreFilterLabel">Select genre</span><span class="filter-caret">▾</span>
+            <span id="genreFilterLabel">Select genre</span><span class="filter-caret"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
           </button>
           <div class="filter-multiselect-panel" id="genreFilterPanel" role="listbox" hidden></div>
         </div>
@@ -254,15 +303,15 @@
         <div class="info-media-backdrop" id="infoBackdrop"></div>
         <iframe id="infoTrailer" class="info-trailer" hidden title="Trailer preview" allow="autoplay; encrypted-media" frameborder="0" src="about:blank"></iframe>
         <div class="info-media-shade"></div>
-        <button class="info-mute-btn" id="infoMuteBtn" type="button" hidden data-muted="true" aria-label="Unmute trailer">🔇</button>
+        <button class="info-mute-btn" id="infoMuteBtn" type="button" hidden data-muted="true" aria-label="Unmute trailer"><svg class="ico" aria-hidden="true"><use href="#i-volume-x"/></svg></button>
         <div class="info-media-content">
           <h2 id="infoTitle">Title</h2>
           <div class="info-actions">
-            <button class="button button-primary" id="infoPlay" type="button">▶ Play</button>
+            <button class="button button-primary" id="infoPlay" type="button"><svg class="ico" aria-hidden="true"><use href="#i-play"/></svg><span>Play</span></button>
             <button class="icon-btn" id="infoListBtn" type="button" aria-label="Add to My List">+</button>
-            <button class="icon-btn" id="infoLikeBtn" type="button" aria-label="Like this title">👍</button>
+            <button class="icon-btn" id="infoLikeBtn" type="button" aria-label="Like this title"><svg class="ico" aria-hidden="true"><use href="#i-thumb-up"/></svg></button>
             <span class="ours-menu-wrap">
-              <button class="icon-btn" id="infoOursBtn" type="button" aria-label="Add to Our List with a friend" hidden>👥</button>
+              <button class="icon-btn" id="infoOursBtn" type="button" aria-label="Add to Our List with a friend" hidden><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg></button>
               <div class="ours-menu" id="infoOursMenu" hidden></div>
             </span>
           </div>
@@ -301,7 +350,7 @@
       <div class="player-heading">
         <div><p class="eyebrow" id="playerKind">NOW PLAYING</p><h2 id="playerTitle">WeFlix player</h2></div>
         <div class="player-heading-actions">
-          <button class="watch-together-btn" id="watchTogetherBtn" type="button">👥 Watch together</button>
+          <button class="watch-together-btn" id="watchTogetherBtn" type="button"><svg class="ico" aria-hidden="true"><use href="#i-users"/></svg><span>Watch together</span></button>
           <button class="close-button" id="closePlayer" aria-label="Close player">×</button>
         </div>
       </div>
@@ -313,13 +362,13 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
-        <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum">⏸</span><small id="roomCountdownText"></small></div>
+        <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum"><svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg></span><small id="roomCountdownText"></small></div>
         <div class="player-loading" id="playerLoading">
           <span class="spinner"></span>
         </div>
         <div class="player-unavailable" id="playerUnavailable" hidden>
           <p>This title isn’t available right now.</p>
-          <button class="button button-primary" id="retryPlayer" type="button">↻ Try again</button>
+          <button class="button button-primary" id="retryPlayer" type="button"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg><span>Try again</span></button>
         </div>
       </div>
       <button class="trouble-link" id="troubleButton" type="button">Trouble loading? Tap here</button>
@@ -336,8 +385,8 @@
         <p class="room-role" id="roomRole"></p>
         <div class="room-members" id="roomMembers"></div>
         <div class="room-actions">
-          <button type="button" class="room-btn room-btn-primary" id="roomCountdownBtn" hidden>⟲ Sync everyone to me</button>
-          <button type="button" class="room-btn" id="roomSyncBtn" hidden>⟲ Re-sync me</button>
+          <button type="button" class="room-btn room-btn-primary" id="roomCountdownBtn" hidden><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg><span>Sync everyone to me</span></button>
+          <button type="button" class="room-btn" id="roomSyncBtn" hidden><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg><span>Re-sync me</span></button>
         </div>
         <p class="room-hint" id="roomHint" aria-live="polite"></p>
         <div class="room-chat">
@@ -590,6 +639,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="script.js?v=20261216181547"></script>
+  <script src="script.js?v=20261216182745"></script>
 </body>
 </html>
