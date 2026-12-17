@@ -5,3 +5,4 @@ wrangler.jsonc
 firestore.rules
 server.py
 node_modules
+.wrangler
