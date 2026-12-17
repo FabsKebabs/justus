@@ -157,16 +157,39 @@ function loginErrorText(error){
     document.body.classList.add("auth-locked");
     if(errorEl){ errorEl.textContent=message||"Signed out."; errorEl.hidden=false; }
   }
+  // Why this device should be signed out (or "" if it's fine): renamed, access removed, or bumped
+  // because the account was signed in on its maximum number of other devices.
+  function signedOutReason(session,data){
+    if(!data) return "";
+    if(data.renamedTo) return "Your username was changed to “"+String(data.renamedTo).slice(0,40)+"” — log in again with the new name.";
+    if(data.removed) return "Your access to WeFlix was removed.";
+    if(!session.isActive(data,deviceId)){
+      const max=session.maxDevices||2;
+      return "Your account was signed in on "+max+" other device"+(max===1?"":"s")+", so you've been signed out here. Each account can be used on "+max+" device"+(max===1?"":"s")+" at a time.";
+    }
+    return "";
+  }
+  function deviceLabel(){
+    const ua=navigator.userAgent||"";
+    const os=/iPhone/.test(ua)?"iPhone":/iPad/.test(ua)?"iPad":/Android/.test(ua)?"Android":/Windows/.test(ua)?"Windows":/Mac OS X/.test(ua)?"Mac":/Linux/.test(ua)?"Linux":"device";
+    const browser=/Edg\//.test(ua)?"Edge":/OPR\//.test(ua)?"Opera":/Firefox\//.test(ua)?"Firefox":/Chrome\//.test(ua)?"Chrome":/Safari\//.test(ua)?"Safari":"browser";
+    return browser+" on "+os;
+  }
+  let lastTouch=0;
+  function touchDevice(user){
+    if(Date.now()-lastTouch<10*60*1000) return;
+    lastTouch=Date.now();
+    withSession(session=>{ if(session&&session.touch) session.touch(user,deviceId).catch(()=>{}); });
+  }
+  document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&isLoggedIn()) touchDevice(currentUser()); });
   function watchForTakeover(user){
     if(unwatch){ try{ unwatch(); }catch{} unwatch=null; }
     withSession(session=>{
       if(!session) return;
       try{
         unwatch=session.watch(user,data=>{
-          if(data&&data.renamedTo){ forceLogout("Your username was changed to “"+String(data.renamedTo).slice(0,40)+"” — log in again with the new name."); return; }
-          if(data&&data.deviceId&&data.deviceId!==deviceId){
-            forceLogout("This login was used on another device, so you've been signed out here.");
-          }
+          const reason=signedOutReason(session,data);
+          if(reason) forceLogout(reason);
         });
       }catch{}
     });
@@ -194,14 +217,11 @@ function loginErrorText(error){
       withSession(session=>{
         if(!session) return;
         session.check(user).then(data=>{
-          if(data&&data.renamedTo){
-            forceLogout("Your username was changed to “"+String(data.renamedTo).slice(0,40)+"” — log in again with the new name.");
-          }else if(data&&data.deviceId&&data.deviceId!==deviceId){
-            forceLogout("This login was used on another device, so you've been signed out here.");
-          }else{
-            session.claim(user,deviceId).catch(()=>{});
-            watchForTakeover(user);
-          }
+          const reason=signedOutReason(session,data);
+          if(reason){ forceLogout(reason); return; }
+          if(!data) session.claim(user,deviceId,deviceLabel()).catch(()=>{}); // first device on record
+          else touchDevice(user);
+          watchForTakeover(user);
         }).catch(()=>{ watchForTakeover(user); });
       });
     }
@@ -224,7 +244,7 @@ function loginErrorText(error){
         try{ localStorage.setItem(AUTH_KEY,who.username); }catch{}
         if(errorEl) errorEl.hidden=true;
         const session=await new Promise(resolve=>withSession(resolve));
-        if(session){ try{ await session.claim(who.username,deviceId); }catch{} }
+        if(session){ try{ await session.claim(who.username,deviceId,deviceLabel()); }catch{} }
         location.reload(); // start fresh as the signed-in account
       }catch(error){
         if(errorEl){ errorEl.textContent=loginErrorText(error); errorEl.hidden=false; }

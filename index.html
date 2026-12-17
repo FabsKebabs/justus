@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261216235959">
+  <link rel="stylesheet" href="/style.css?v=20261217001429">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -482,7 +482,7 @@
   <script type="module">
     import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
     import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, EmailAuthProvider, reauthenticateWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-    import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, writeBatch, deleteField, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import { initializeFirestore, doc, setDoc, getDoc, deleteDoc, writeBatch, deleteField, onSnapshot, collection, addDoc, query, where, getDocs, orderBy, limit, runTransaction } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     const firebaseConfig = {
       apiKey: "AIzaSyDZOvAGDeHijzwneYRoTUXWamW6luKDe0A",
       authDomain: "weflix-7d5b0.firebaseapp.com",
@@ -524,9 +524,44 @@
         });
         setTimeout(() => done(undefined), 10000);
       });
+      // ---- Devices per account ----
+      // sessions/{username} {devices: {deviceId: {since, lastSeen, label}}, removed?, renamedTo?}
+      // Up to MAX_DEVICES can be signed in at once; signing in on one more signs out the device
+      // that was used longest ago. (Older docs had a single {deviceId}; they read as one device.)
+      const MAX_DEVICES = 2;
+      const devicesIn = data => {
+        if(!data) return {};
+        if(data.devices && typeof data.devices === "object") return {...data.devices};
+        if(data.deviceId && data.deviceId !== "renamed" && data.deviceId !== "removed") return {[data.deviceId]:{since:data.ts||0, lastSeen:data.ts||0}};
+        return {};
+      };
       window.weflixSession = {
-        async claim(username, deviceId){
-          await setDoc(doc(db,"sessions",username),{deviceId, ts: Date.now()});
+        maxDevices: MAX_DEVICES,
+        devicesIn,
+        isActive(data, deviceId){ return Boolean(devicesIn(data)[deviceId]); },
+        async claim(username, deviceId, label){
+          const ref = doc(db,"sessions",username);
+          await runTransaction(db, async tx => {
+            const snap = await tx.get(ref);
+            const devices = devicesIn(snap.exists() ? snap.data() : null);
+            const now = Date.now();
+            devices[deviceId] = {since:(devices[deviceId] && devices[deviceId].since) || now, lastSeen:now, label:String(label||"").slice(0,60)};
+            Object.keys(devices).filter(id => id !== deviceId)
+              .sort((a,b) => (devices[b].lastSeen||0) - (devices[a].lastSeen||0))
+              .slice(MAX_DEVICES - 1).forEach(id => { delete devices[id]; });
+            tx.set(ref, {devices, ts:now});
+          });
+        },
+        // "still using this device" — only if it's still one of the signed-in ones
+        async touch(username, deviceId){
+          const ref = doc(db,"sessions",username);
+          await runTransaction(db, async tx => {
+            const snap = await tx.get(ref);
+            const devices = devicesIn(snap.exists() ? snap.data() : null);
+            if(!devices[deviceId]) return;
+            devices[deviceId] = {...devices[deviceId], lastSeen:Date.now()};
+            tx.set(ref, {devices, ts:Date.now()});
+          });
         },
         async check(username){
           const snap = await getDoc(doc(db,"sessions",username));
@@ -630,7 +665,7 @@
           if(acct.exists() && acct.data().username){
             const name = acct.data().username;
             await deleteDoc(doc(db,"logins",nameKey(name))).catch(() => {});
-            await setDoc(doc(db,"sessions",name), {deviceId:"removed", ts:Date.now()}).catch(() => {});
+            await setDoc(doc(db,"sessions",name), {devices:{}, removed:Date.now(), ts:Date.now()}).catch(() => {});
           }
           await deleteDoc(doc(db,"accounts",uid));
         },
@@ -775,8 +810,8 @@
           }catch(e){}
           // from here on the new name is the real login, whatever happens next
           try{
-            await setDoc(doc(db,"sessions",newName),{deviceId,ts:Date.now()});
-            await setDoc(doc(db,"sessions",oldName),{deviceId:"renamed",renamedTo:newName,ts:Date.now()});
+            await setDoc(doc(db,"sessions",newName),{devices:{[deviceId]:{since:Date.now(),lastSeen:Date.now()}},ts:Date.now()});
+            await setDoc(doc(db,"sessions",oldName),{devices:{},renamedTo:newName,ts:Date.now()});
           }catch{}
           step("Tidying up the old name…");
           const cleanup=[...pairCleanup];
@@ -846,6 +881,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261216235959"></script>
+  <script src="/script.js?v=20261217001429"></script>
 </body>
 </html>
