@@ -972,7 +972,149 @@ const homeRows=document.querySelector("#homeRows");
 const modal=document.querySelector("#playerModal");
 const frame=document.querySelector("#videoPlayer");
 const embedFrame=document.querySelector("#embedPlayer");
-const directPlayer=document.querySelector("#directPlayer");
+const directVideoEl=document.querySelector("#directPlayer");
+const ytHost=document.querySelector("#ytPlayerHost");
+// ---- YouTube player (for Watch Together on YouTube links) ----
+// Wraps YouTube's official embed player so the rest of the code can treat it like a <video>:
+// play()/pause(), paused, currentTime, and play/pause/seeked/timeupdate/loadeddata/error events.
+const youtubePlayer=(()=>{
+  const target=new EventTarget();
+  let apiPromise=null,player=null,ready=false,wantId="",wantPlay=false,wantTime=null,state=-1,lastTime=0,lastAt=0,poll=null,build=0;
+  const waiting=[];
+  const fire=type=>target.dispatchEvent(new Event(type));
+  function loadApi(){
+    if(window.YT&&window.YT.Player) return Promise.resolve(window.YT);
+    if(apiPromise) return apiPromise;
+    apiPromise=new Promise((resolve,reject)=>{
+      const previous=window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady=()=>{ if(typeof previous==="function") try{ previous(); }catch{} resolve(window.YT); };
+      const script=document.createElement("script");
+      script.src="https://www.youtube.com/iframe_api"; script.async=true;
+      script.onerror=()=>{ apiPromise=null; reject(new Error("youtube")); };
+      document.head.appendChild(script);
+    });
+    return apiPromise;
+  }
+  function now(){ try{ return Number(player.getCurrentTime())||0; }catch{ return 0; } }
+  function settle(ok){ waiting.splice(0).forEach(entry=>{ clearTimeout(entry.timer); ok?entry.resolve():entry.reject(new Error("blocked")); }); }
+  function startPoll(){
+    clearInterval(poll);
+    poll=setInterval(()=>{
+      if(!player||!ready) return;
+      const t=now(), at=Date.now(), playing=state===1;
+      if(lastAt&&Math.abs(t-(lastTime+(playing?(at-lastAt)/1000:0)))>1.5) fire("seeked"); // they dragged the bar
+      lastTime=t; lastAt=at;
+      if(playing) fire("timeupdate");
+    },500);
+  }
+  function create(id){
+    const mine=++build;
+    loadApi().then(YT=>{
+      if(mine!==build||wantId!==id) return;
+      const mount=document.createElement("div");
+      ytHost.replaceChildren(mount);
+      ready=false; state=-1;
+      player=new YT.Player(mount,{
+        videoId:id,width:"100%",height:"100%",
+        playerVars:{playsinline:1,rel:0,modestbranding:1,origin:location.origin,start:wantTime?Math.floor(wantTime):0},
+        events:{
+          onReady:()=>{
+            if(mine!==build) return;
+            ready=true;
+            if(wantTime!=null) try{ player.seekTo(wantTime,true); }catch{}
+            if(wantPlay) try{ player.playVideo(); }catch{}
+            lastTime=now(); lastAt=Date.now();
+            fire("loadeddata"); startPoll();
+          },
+          onStateChange:event=>{
+            if(mine!==build) return;
+            state=event.data;
+            if(state===1){ settle(true); fire("play"); fire("timeupdate"); }
+            else if(state===2||state===0) fire("pause");
+          },
+          onError:()=>{ if(mine===build){ settle(false); fire("error"); } }
+        }
+      });
+    }).catch(()=>fire("error"));
+  }
+  return {
+    addEventListener:(type,handler)=>target.addEventListener(type,handler),
+    load(id){ this.stop(); wantId=id; create(id); },
+    stop(){
+      build++; wantId=""; wantPlay=false; wantTime=null; state=-1; lastAt=0;
+      clearInterval(poll); settle(false);
+      if(player) try{ player.destroy(); }catch{}
+      player=null; ready=false; ytHost.replaceChildren();
+    },
+    play(){
+      wantPlay=true;
+      if(player&&ready) try{ player.playVideo(); }catch{}
+      if(state===1) return Promise.resolve();
+      // a browser that blocks autoplay leaves it unstarted: report that so we can ask for a tap
+      return new Promise((resolve,reject)=>{
+        const entry={resolve,reject,timer:setTimeout(()=>{ const i=waiting.indexOf(entry); if(i>=0){ waiting.splice(i,1); state===1?resolve():reject(new Error("blocked")); } },3000)};
+        waiting.push(entry);
+      });
+    },
+    pause(){ wantPlay=false; if(player&&ready) try{ player.pauseVideo(); }catch{} },
+    get paused(){ return !(state===1||(state===3&&wantPlay)); },
+    get currentTime(){ return player&&ready?now():(wantTime||0); },
+    set currentTime(value){
+      wantTime=Math.max(0,Number(value)||0);
+      if(player&&ready) try{ player.seekTo(wantTime,true); }catch{}
+      lastTime=wantTime; lastAt=Date.now();
+    },
+    get title(){ try{ return player&&ready&&player.getVideoData?String(player.getVideoData().title||""):""; }catch{ return ""; } }
+  };
+})();
+// "directPlayer": the <video> for Direct video files, or the YouTube player when its source is
+// "youtube:<id>". Everything else talks to this one object.
+const directPlayer=(()=>{
+  let src="", hiddenFlag=true;
+  const isYouTube=()=>src.startsWith("youtube:");
+  const show=()=>{ directVideoEl.hidden=hiddenFlag||isYouTube(); ytHost.hidden=hiddenFlag||!isYouTube(); };
+  return {
+    addEventListener(type,handler){ directVideoEl.addEventListener(type,handler); youtubePlayer.addEventListener(type,handler); },
+    get hidden(){ return hiddenFlag; },
+    set hidden(value){ hiddenFlag=Boolean(value); show(); },
+    get src(){ return src; },
+    set src(value){
+      src=String(value||"");
+      if(isYouTube()){ directVideoEl.pause(); directVideoEl.removeAttribute("src"); directVideoEl.load(); youtubePlayer.load(src.slice(8)); }
+      else{ youtubePlayer.stop(); directVideoEl.src=src; }
+      show();
+    },
+    getAttribute(name){ return name==="src"?(src||null):directVideoEl.getAttribute(name); },
+    removeAttribute(name){
+      if(name!=="src") return directVideoEl.removeAttribute(name);
+      src=""; youtubePlayer.stop(); directVideoEl.removeAttribute("src"); show();
+    },
+    load(){ if(!isYouTube()) directVideoEl.load(); },
+    play(){ return isYouTube()?youtubePlayer.play():directVideoEl.play(); },
+    pause(){ if(isYouTube()) youtubePlayer.pause(); else directVideoEl.pause(); },
+    get paused(){ return isYouTube()?youtubePlayer.paused:directVideoEl.paused; },
+    get currentTime(){ return isYouTube()?youtubePlayer.currentTime:directVideoEl.currentTime; },
+    set currentTime(value){ if(isYouTube()) youtubePlayer.currentTime=value; else directVideoEl.currentTime=value; }
+  };
+})();
+const YOUTUBE_ID_RE=/^[A-Za-z0-9_-]{11}$/;
+function parseYouTubeId(text){
+  const raw=String(text||"").trim();
+  if(YOUTUBE_ID_RE.test(raw)) return raw;
+  let u; try{ u=new URL(/^[a-z]+:\/\//i.test(raw)?raw:"https://"+raw); }catch{ return ""; }
+  const host=u.hostname.replace(/^(www|m|music)\./,"");
+  let id="";
+  if(host==="youtu.be") id=u.pathname.slice(1).split("/")[0];
+  else if(host==="youtube.com"||host==="youtube-nocookie.com"){
+    id=u.searchParams.get("v")||"";
+    const m=u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/?#]+)/);
+    if(!id&&m) id=m[1];
+  }
+  return YOUTUBE_ID_RE.test(id)?id:"";
+}
+function youtubeItem(id,title){
+  return {type:"YouTube",youtubeId:id,title:String(title||"YouTube video").slice(0,200),tmdbId:null,anilistId:null,episodes:null,year:"",genre:"YouTube",image:"https://i.ytimg.com/vi/"+id+"/hqdefault.jpg",backdrop:""};
+}
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
 const watchTogetherControl=document.querySelector("#watchTogetherBtn");
@@ -1018,7 +1160,10 @@ function toEmbedUrl(raw){
   if(host==="drive.google.com"&&(m=u.pathname.match(/^\/file\/d\/([^/]+)/))) return "https://drive.google.com/file/d/"+m[1]+"/preview";
   return u.toString();
 }
-function directSourceEntry(item){ return item?directSources[Number(item.tmdbId)]||null:null; }
+function directSourceEntry(item){
+  if(item&&item.type==="YouTube") return YOUTUBE_ID_RE.test(item.youtubeId||"")?{url:"youtube:"+item.youtubeId,kind:"video"}:null;
+  return item?directSources[Number(item.tmdbId)]||null:null;
+}
 function directSourceFor(item){ const entry=directSourceEntry(item); return entry?entry.url:""; }
 // Entries saved before embeds existed have no kind: a video-file extension means video, else embed.
 function directSourceKind(entry){
@@ -1078,7 +1223,7 @@ function renderServerChoices(item){
 }
 // Called when the shared Direct list changes (live, or from the admin panel) while a player is open.
 function refreshServerChooser(){
-  if(!playerServerChooser||!activeItem||!modal.classList.contains("open")) return;
+  if(!playerServerChooser||!activeItem||!modal.classList.contains("open")||activeItem.type==="YouTube") return;
   if(!directSourceFor(activeItem)){
     // its Direct source was removed: drop the picker, and fall back to the main server if on Direct
     playerServerChooser.hidden=true;
@@ -1556,6 +1701,7 @@ function anthraUrl(item,selection={}){
 }
 
 function watchlistKey(item){
+  if(item.type==="YouTube") return "youtube:"+item.youtubeId;
   return (item.type==="Movie"?"movie":item.type==="TV"?"tv":"anime")+":"+(item.tmdbId||item.anilistId);
 }
 function isInWatchlist(item){ return Boolean(watchlist[watchlistKey(item)]); }
@@ -2566,7 +2712,7 @@ function openPlayer(item,selection={}){
   frame.title="WeFlix player - "+item.title;
   currentEpisode=null;
   kind.textContent="NOW PLAYING";
-  episodeBrowser.hidden=item.type==="Movie";
+  episodeBrowser.hidden=item.type!=="TV"&&item.type!=="Anime";
   episodeList.replaceChildren();
   episodeSearch.value="";
   const resumeSelection={...(item.resumeSelection||item._resume||{}),...selection};
@@ -2594,13 +2740,21 @@ function openPlayer(item,selection={}){
   ensurePlayerExtras();
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
-  if(directSourceFor(item)&&(!room||room.isHost)) showPlayerServerChooser();
+  if(item.type==="YouTube"){
+    // YouTube links play in YouTube's own player, which Watch Together can keep in step
+    playerServerChooser.hidden=true; playerFrameWrap.hidden=false; stopMainFrame(); stopEmbedFrame();
+    activePlayerServer="direct"; updateServerNotice(); watchTogetherControl.hidden=false;
+    directPlayer.hidden=false; directPlayer.src="youtube:"+item.youtubeId;
+    if(!room||room.isHost) directPlayer.play().catch(()=>{});
+  }
+  else if(directSourceFor(item)&&(!room||room.isHost)) showPlayerServerChooser();
   else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";updateServerNotice();watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
   document.querySelector("#closePlayer").focus();
-  loadMoreLikeThis(item);
+  if(item.type==="YouTube"){ moreLikeThis.hidden=true; moreLikeThisStrip.replaceChildren(); }
+  else loadMoreLikeThis(item);
   roomAfterLocalNav();
 }
 function closePlayer(){
@@ -2772,7 +2926,7 @@ function cacheAvatar(user,avatar){
   try{ localStorage.setItem(AVATAR_CACHE_PREFIX+user,JSON.stringify(avatar||null)); }catch{}
 }
 function isSafeImageUrl(url){
-  return typeof url==="string"&&/^https:\/\/(s4\.anilist\.co|image\.tmdb\.org)\//.test(url);
+  return typeof url==="string"&&/^https:\/\/(s4\.anilist\.co|image\.tmdb\.org|i\.ytimg\.com)\//.test(url);
 }
 function avatarFor(user){
   if(user&&user===currentAvatarUser) return currentAvatar;
@@ -3094,6 +3248,7 @@ const roomOverlay=document.querySelector("#roomCountdown");
 const roomOverlayIcon=document.querySelector("#roomCountdownNum");
 const roomOverlayText=document.querySelector("#roomCountdownText");
 const roomChatInput=document.querySelector("#roomChatInput");
+const roomYtForm=document.querySelector("#roomYtForm"), roomYtLink=document.querySelector("#roomYtLink"), roomYtError=document.querySelector("#roomYtError");
 const roomChatSend=document.querySelector("#roomChatForm button[type=submit]");
 const joinRoomModal=document.querySelector("#joinRoomModal");
 const joinRoomInput=document.querySelector("#joinRoomCode");
@@ -3111,6 +3266,7 @@ function cleanRoomItem(item){
   return rest;
 }
 function sanitizeRoomItem(item){
+  if(item&&item.type==="YouTube") return YOUTUBE_ID_RE.test(String(item.youtubeId||""))?youtubeItem(String(item.youtubeId),item.title):null;
   if(!item||!["Movie","TV","Anime"].includes(item.type)) return null;
   const tmdbId=Number(item.tmdbId), anilistId=Number(item.anilistId);
   if(item.type==="Anime"?!(Number.isInteger(anilistId)&&anilistId>0):!(Number.isInteger(tmdbId)&&tmdbId>0)) return null;
@@ -3522,6 +3678,18 @@ function roomPublishAvatar(){
 }
 function reloadPlayerAt(seconds){
   if(!activeItem) return;
+  if(activeItem.type==="YouTube"){
+    stopMainFrame(); stopEmbedFrame();
+    if(playerServerChooser) playerServerChooser.hidden=true;
+    playerFrameWrap.hidden=false; activePlayerServer="direct"; updateServerNotice();
+    const url="youtube:"+activeItem.youtubeId;
+    directPlayer.hidden=false;
+    if(directPlayer.getAttribute("src")!==url) directPlayer.src=url;
+    directPlayer.currentTime=Math.max(0,seconds||0);
+    directPlayer.play().catch(()=>{});
+    hideUnavailable();
+    return;
+  }
   const url=new URL(anthraUrl(activeItem,currentSelection()));
   if(seconds>1) url.searchParams.set("t",String(Math.floor(seconds))); else url.searchParams.delete("t");
   currentEpisode=null;
@@ -3718,7 +3886,9 @@ function guestFollowDirect(data,force){
     }
     return;
   }
-  if(force||Math.abs(directPlayer.currentTime-pb.pos)>2) seekDirect(pb.pos);
+  const youtube=data.item&&data.item.type==="YouTube";
+  const off=Math.abs(directPlayer.currentTime-pb.pos);
+  if(force||(youtube?off>1.2&&Date.now()-(room.lastDirectSeek||0)>4000:off>2)){ seekDirect(pb.pos); room.lastDirectSeek=Date.now(); }
   if(directPlayer.paused){
     if(room.holdReason==="tap"&&!force) return; // waiting for a tap; don't spam play()
     directPlayer.play().then(()=>{ if(room&&room.holdReason) hideRoomOverlay(); })
@@ -3795,6 +3965,8 @@ function updateRoomRoleUi(){
   if(!room||!room.data) return;
   roomResyncBtn.hidden=room.isHost;
   roomSyncAllBtn.hidden=!room.isHost;
+  roomYtForm.hidden=!room.isHost;
+  if(!room.isHost) roomYtError.hidden=true;
   modal.classList.toggle("room-guest-mode",!room.isHost);
   roomRoleEl.textContent=room.isHost
     ?"You're the host — play, pause and skip in your player and everyone follows."
@@ -3972,6 +4144,42 @@ document.querySelector("#joinRoomForm").addEventListener("submit",event=>{
   event.preventDefault();
   joinRoomError.hidden=true;
   joinRoom(joinRoomInput.value);
+});
+
+// ---- Watch Together on a YouTube link ----
+const ytRoomForm=document.querySelector("#ytRoomForm"), ytRoomLink=document.querySelector("#ytRoomLink"), ytRoomError=document.querySelector("#ytRoomError"), ytRoomBtn=document.querySelector("#ytRoomBtn");
+// checks the link with YouTube (also gets the video's name), then opens it in the player
+async function openYouTubeLink(text,showError){
+  const id=parseYouTubeId(text);
+  if(!id){ showError("That doesn't look like a YouTube link. Copy it from the Share button on YouTube."); return false; }
+  let title="";
+  try{
+    const response=await fetch("https://www.youtube.com/oembed?format=json&url="+encodeURIComponent("https://www.youtube.com/watch?v="+id));
+    if(response.status===401||response.status===403){ showError("The person who posted that video doesn't allow it to play outside YouTube. Try another one."); return false; }
+    if(response.status===404||response.status===400){ showError("Couldn't find that video. It may be private or deleted."); return false; }
+    if(response.ok){ const info=await response.json(); title=info&&info.title||""; }
+  }catch{} // YouTube's info check is unreachable: play it anyway
+  openPlayer(youtubeItem(id,title||"YouTube video"));
+  return true;
+}
+ytRoomForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  ytRoomError.hidden=true;
+  if(room&&!room.isHost){ ytRoomError.textContent="You're in "+(room.data?room.data.host:"someone")+"'s room, and only the host picks what plays. Leave the room first to start your own."; ytRoomError.hidden=false; return; }
+  ytRoomBtn.disabled=true;
+  const opened=await openYouTubeLink(ytRoomLink.value,message=>{ ytRoomError.textContent=message; ytRoomError.hidden=false; });
+  ytRoomBtn.disabled=false;
+  if(!opened) return;
+  ytRoomLink.value="";
+  closeJoinRoomModal();
+  if(!room) createRoom(); // already hosting a room: opening it switches everyone over
+});
+roomYtForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  roomYtError.hidden=true;
+  if(!room||!room.isHost||!roomYtLink.value.trim()) return;
+  const opened=await openYouTubeLink(roomYtLink.value,message=>{ roomYtError.textContent=message; roomYtError.hidden=false; });
+  if(opened) roomYtLink.value="";
 });
 
 // ---- Admin: direct sources panel (Fabs-only; see ADMIN_USER near directSources above) ----

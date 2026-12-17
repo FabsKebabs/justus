@@ -77,7 +77,7 @@
       if(!app&&seen) document.documentElement.classList.add("no-splash");
     })();
   </script>
-  <link rel="stylesheet" href="/style.css?v=20261217083734">
+  <link rel="stylesheet" href="/style.css?v=20261217212954">
 </head>
 <body>
   <div id="appSplash" role="status" aria-label="Loading WeFlix">
@@ -254,6 +254,13 @@
         <button type="submit">Join room</button>
       </form>
       <p id="joinRoomError" class="auth-error" hidden></p>
+      <div class="join-divider"><span>or</span></div>
+      <p class="auth-tag yt-room-tag"><svg class="ico yt-mark" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M21.6 7.2a2.5 2.5 0 0 0-1.8-1.8C18.2 5 12 5 12 5s-6.2 0-7.8.4A2.5 2.5 0 0 0 2.4 7.2 26 26 0 0 0 2 12a26 26 0 0 0 .4 4.8 2.5 2.5 0 0 0 1.8 1.8C5.8 19 12 19 12 19s6.2 0 7.8-.4a2.5 2.5 0 0 0 1.8-1.8A26 26 0 0 0 22 12a26 26 0 0 0-.4-4.8ZM10 15V9l5.2 3L10 15Z"/></svg>Watch a YouTube video together: paste the link, then send the room invite.</p>
+      <form id="ytRoomForm" autocomplete="off">
+        <input id="ytRoomLink" type="url" inputmode="url" placeholder="Paste a YouTube link" spellcheck="false" required>
+        <button type="submit" id="ytRoomBtn">Start YouTube room</button>
+      </form>
+      <p id="ytRoomError" class="auth-error" hidden></p>
       <button type="button" class="settings-close" id="closeJoinRoomBtn">Close</button>
     </div>
   </div>
@@ -524,6 +531,7 @@
           allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
         <video id="directPlayer" title="WeFlix video player" controls playsinline hidden></video>
+        <div id="ytPlayerHost" class="yt-player-host" hidden></div>
         <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum"><svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg></span><small id="roomCountdownText"></small></div>
         <div class="player-loading" id="playerLoading">
           <span class="spinner"></span>
@@ -552,6 +560,11 @@
           <button type="button" class="room-btn" id="roomSyncBtn" hidden><svg class="ico" aria-hidden="true"><use href="#i-sync"/></svg><span>Re-sync me</span></button>
         </div>
         <p class="room-hint" id="roomHint" aria-live="polite"></p>
+        <form class="room-chat-form room-yt-form" id="roomYtForm" autocomplete="off" hidden>
+          <input id="roomYtLink" type="url" inputmode="url" placeholder="Paste a YouTube link to play it for everyone" spellcheck="false">
+          <button type="submit" class="room-btn">Play</button>
+        </form>
+        <p class="room-hint room-yt-error" id="roomYtError" hidden></p>
         <div class="room-chat">
           <div class="room-messages" id="roomMessages" aria-live="polite"></div>
           <form class="room-chat-form" id="roomChatForm" autocomplete="off">
@@ -995,6 +1008,6 @@
     // installable as an app + friendly offline screen (see sw.js)
     if("serviceWorker" in navigator) window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); });
   </script>
-  <script src="/script.js?v=20261217083734"></script>
+  <script src="/script.js?v=20261217212954"></script>
 </body>
 </html>
