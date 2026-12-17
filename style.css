@@ -868,3 +868,23 @@ nav a{white-space:nowrap}
 .player-server-notice-btn{flex:none;border:1px solid #ffffff2e;border-radius:7px;background:#ffffff12;color:#fff;padding:8px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 .player-server-notice-btn:hover{background:var(--red);border-color:var(--red)}
 @media(max-width:520px){.player-server-notice{flex-direction:column;align-items:stretch;gap:10px}.player-server-notice-btn{align-self:flex-start}}
+
+/* ---- Page scrollbar: slim, dark, rounded; WeFlix red while you drag it ---- */
+html::-webkit-scrollbar{width:12px;height:12px}
+html::-webkit-scrollbar-track{background:#0b0c10}
+html::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#ffffff38,#ffffff1f);border:3px solid #0b0c10;border-radius:999px;min-height:48px}
+html::-webkit-scrollbar-thumb:hover{background:#ffffff59}
+html::-webkit-scrollbar-thumb:active{background:linear-gradient(180deg,#ff2a35,#b20710)}
+html::-webkit-scrollbar-button{display:none;height:0;width:0}
+html::-webkit-scrollbar-corner{background:#0b0c10}
+/* popups and panels that scroll get the same look, a touch thinner */
+.info-modal::-webkit-scrollbar,.player-modal::-webkit-scrollbar,.settings-modal::-webkit-scrollbar{width:10px}
+.info-modal::-webkit-scrollbar-track,.player-modal::-webkit-scrollbar-track{background:transparent}
+.info-modal::-webkit-scrollbar-thumb,.player-modal::-webkit-scrollbar-thumb{background:#ffffff2e;border:3px solid transparent;background-clip:padding-box;border-radius:999px}
+.info-modal::-webkit-scrollbar-thumb:hover,.player-modal::-webkit-scrollbar-thumb:hover{background:#ffffff59;background-clip:padding-box}
+.info-modal::-webkit-scrollbar-button,.player-modal::-webkit-scrollbar-button{display:none}
+/* Firefox only understands colours and thin/auto */
+@supports (-moz-appearance:none){
+  html{scrollbar-color:#ffffff33 #0b0c10}
+  .info-modal,.player-modal{scrollbar-width:thin;scrollbar-color:#ffffff2e transparent}
+}
