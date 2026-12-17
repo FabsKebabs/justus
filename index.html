@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261217021533">
+  <link rel="stylesheet" href="/style.css?v=20261217074841">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -229,17 +229,6 @@
       <a data-view="list" href="/my-list">My List</a>
       <a data-view="friends" href="/friends" class="nav-friends">Friends<span class="nav-badge" id="friendsBadge" hidden></span></a>
       <button type="button" class="chat-toggle" id="chatToggle" aria-label="Messages" hidden><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><span class="nav-badge" id="chatBadge" hidden></span></button>
-      <div class="profile-menu" id="profileMenu">
-        <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
-          <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
-        </button>
-        <div class="profile-dropdown" id="profileDropdown" hidden>
-          <button type="button" id="openSettingsBtn">Settings</button>
-          <button type="button" id="openJoinRoomBtn">Watch together</button>
-          <button type="button" id="openAdminBtn" hidden>Admin</button>
-          <a href="#" id="logoutLink">Log out</a>
-        </div>
-      </div>
     </nav>
     <button class="surprise-btn" id="surpriseBtn" type="button" title="Pick something random to watch"><svg class="ico" aria-hidden="true"><use href="#i-dice"/></svg><span>Surprise Me</span></button>
     <label class="search-wrap">
@@ -247,6 +236,17 @@
       <input id="search" type="search" placeholder="Search movies..." autocomplete="off">
       <span class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
     </label>
+    <div class="profile-menu" id="profileMenu">
+      <button type="button" class="profile-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false">
+        <span class="avatar avatar-sm" id="navAvatar"></span><span id="profileName">Account</span><span class="filter-caret"><svg class="ico" aria-hidden="true"><use href="#i-chevron-down"/></svg></span>
+      </button>
+      <div class="profile-dropdown" id="profileDropdown" hidden>
+        <button type="button" id="openSettingsBtn">Settings</button>
+        <button type="button" id="openJoinRoomBtn">Watch together</button>
+        <button type="button" id="openAdminBtn" hidden>Admin</button>
+        <a href="#" id="logoutLink">Log out</a>
+      </div>
+    </div>
   </header>
 
   <section class="hero" id="heroSection">
@@ -885,6 +885,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261217021533"></script>
+  <script src="/script.js?v=20261217074841"></script>
 </body>
 </html>
