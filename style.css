@@ -861,7 +861,7 @@ nav a{white-space:nowrap}
 }
 
 /* ---- "Direct may show ads" note under the player ---- */
-.player-server-notice{display:flex;align-items:center;gap:14px;margin:12px 0 0;padding:11px 12px 11px 14px;border:1px solid #f5c26b40;border-left:3px solid #f5c26b;border-radius:8px;background:#f5c26b0f}
+.player-server-notice{display:flex;align-items:center;gap:14px;margin:0 0 12px;padding:11px 12px 11px 14px;border:1px solid #f5c26b40;border-left:3px solid #f5c26b;border-radius:8px;background:#f5c26b0f}
 .player-server-notice[hidden]{display:none}
 .player-server-notice p{margin:0;flex:1;font-size:12.5px;line-height:1.45;color:#d9dbe2}
 .player-server-notice strong{color:#fff;font-weight:700}

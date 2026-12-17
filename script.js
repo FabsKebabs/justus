@@ -1118,7 +1118,7 @@ function ensurePlayerExtras(){
     text.append(strong," This plays on the source website's own player, which may show ads or pop-ups. For ad-free viewing, use the Main server.");
     const toMain=document.createElement("button"); toMain.type="button"; toMain.className="player-server-notice-btn"; toMain.textContent="Switch to Main";
     toMain.addEventListener("click",()=>loadPlayerServer("main"));
-    playerServerNotice.append(text,toMain); playerFrameWrap.after(playerServerNotice);
+    playerServerNotice.append(text,toMain); playerFrameWrap.before(playerServerNotice); // above the video, where it's seen
   }
   if(!playerSizeToggle){
     playerSizeToggle=document.createElement("button"); playerSizeToggle.type="button"; playerSizeToggle.className="player-size-toggle"; playerSizeToggle.textContent="Expand player";
