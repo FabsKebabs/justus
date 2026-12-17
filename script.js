@@ -976,7 +976,7 @@ const directPlayer=document.querySelector("#directPlayer");
 const playerPanel=modal.querySelector(".player-panel");
 const playerFrameWrap=document.querySelector("#playerFrameWrap");
 const watchTogetherControl=document.querySelector("#watchTogetherBtn");
-let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null;
+let activePlayerServer="main",playerServerChooser=null,playerSizeToggle=null,playerServerNotice=null;
 // ---- Direct sources (admin-managed) ----
 // Some licensed movies (Creative Commons / freely distributed ones, say) never get scraped
 // into embed catalogs like the main server's because there's nothing to pirate — the scraper has no source for
@@ -1089,7 +1089,7 @@ function refreshServerChooser(){
 }
 function showPlayerServerChooser(){
   ensurePlayerExtras(); activePlayerServer="main"; stopAllPlayers(); playerFrameWrap.hidden=true;
-  renderServerChoices(activeItem); playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner();
+  renderServerChoices(activeItem); playerServerChooser.hidden=false; watchTogetherControl.hidden=false; hideLoadingSpinner(); updateServerNotice();
 }
 function serverUrlFor(server,item){
   if(server==="direct"){
@@ -1109,6 +1109,17 @@ function ensurePlayerExtras(){
     const choices=document.createElement("div"); choices.className="player-server-options";
     playerServerChooser.append(heading,choices); playerFrameWrap.before(playerServerChooser);
   }
+  if(!playerServerNotice){
+    // Direct embed pages play on the other site's own player, ads and all; Main is locked down.
+    playerServerNotice=document.createElement("div");
+    playerServerNotice.className="player-server-notice"; playerServerNotice.setAttribute("role","note"); playerServerNotice.hidden=true;
+    const text=document.createElement("p");
+    const strong=document.createElement("strong"); strong.textContent="You're watching on Direct.";
+    text.append(strong," This plays on the source website's own player, which may show ads or pop-ups. For ad-free viewing, use the Main server.");
+    const toMain=document.createElement("button"); toMain.type="button"; toMain.className="player-server-notice-btn"; toMain.textContent="Switch to Main";
+    toMain.addEventListener("click",()=>loadPlayerServer("main"));
+    playerServerNotice.append(text,toMain); playerFrameWrap.after(playerServerNotice);
+  }
   if(!playerSizeToggle){
     playerSizeToggle=document.createElement("button"); playerSizeToggle.type="button"; playerSizeToggle.className="player-size-toggle"; playerSizeToggle.textContent="Expand player";
     playerSizeToggle.addEventListener("click",()=>{
@@ -1116,6 +1127,11 @@ function ensurePlayerExtras(){
     });
     document.querySelector(".player-heading-actions").insertBefore(playerSizeToggle,document.querySelector(".player-heading-actions").firstChild);
   }
+}
+function updateServerNotice(){
+  if(!playerServerNotice) return;
+  playerServerNotice.hidden=!(activeItem&&modal.classList.contains("open")&&!playerFrameWrap.hidden&&activePlayerServer==="direct"
+    &&directSourceKind(directSourceEntry(activeItem))==="embed");
 }
 function loadPlayerServer(server){
   if(!activeItem)return; ensurePlayerExtras();
@@ -1135,6 +1151,7 @@ function loadPlayerServer(server){
     frame.hidden=false; frame.src=serverUrlFor("main",activeItem);
   }
   // host switched server mid-room: tell everyone (they wait until this player reports)
+  updateServerNotice();
   if(room&&room.isHost){ room.published=null; room.myState=null; publishPlayback(null,true,true); }
 }
 directPlayer.addEventListener("loadeddata",hideLoadingSpinner);
@@ -2578,7 +2595,7 @@ function openPlayer(item,selection={}){
   playerPanel.classList.remove("is-expanded");
   if(playerSizeToggle){playerSizeToggle.textContent="Expand player";playerSizeToggle.setAttribute("aria-pressed","false");}
   if(directSourceFor(item)&&(!room||room.isHost)) showPlayerServerChooser();
-  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
+  else{playerServerChooser.hidden=true;playerFrameWrap.hidden=false;activePlayerServer="main";updateServerNotice();watchTogetherControl.hidden=false;stopAllPlayers();frame.hidden=false;frame.src=anthraUrl(item,resumeSelection);hideUnavailable();armLoadingSpinner();}
   hideUnavailable();
   armLoadingSpinner();
   modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); document.body.style.overflow="hidden";
@@ -2596,7 +2613,7 @@ function closePlayer(){
   hideLoadingSpinner();
   moreLikeThis.hidden=true;
   moreLikeThisStrip.replaceChildren();
-  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); stopAllPlayers(); frame.hidden=false; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
+  modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); stopAllPlayers(); frame.hidden=false; episodeBrowser.hidden=true; playerFrameWrap.hidden=false; if(playerServerChooser)playerServerChooser.hidden=true; if(playerServerNotice)playerServerNotice.hidden=true; if(playerSizeToggle){playerPanel.classList.remove("is-expanded");playerSizeToggle.textContent="Expand player";} activePlayerServer="main"; activeItem=null; episodeRequestVersion++; document.body.style.overflow="";
   updateRoomPill();
 }
 
@@ -3512,7 +3529,7 @@ function reloadPlayerAt(seconds){
   // joined a title that has a Direct source may still have the Main/Direct picker up)
   stopEmbedFrame(); stopDirectPlayer();
   if(playerServerChooser) playerServerChooser.hidden=true;
-  playerFrameWrap.hidden=false; frame.hidden=false; activePlayerServer="main";
+  playerFrameWrap.hidden=false; frame.hidden=false; activePlayerServer="main"; updateServerNotice();
   frame.src=url.toString();
   hideUnavailable();
   armLoadingSpinner();
@@ -3630,7 +3647,7 @@ function guestTick(){
   }
   // 2. be on the same server as the host
   if(roomServerFor(data)==="direct"){ guestFollowDirect(data); return; }
-  if(activePlayerServer==="direct"){ stopDirectPlayer(); activePlayerServer="main"; frame.hidden=false; room.guestLoaded=false; }
+  if(activePlayerServer==="direct"){ stopDirectPlayer(); activePlayerServer="main"; updateServerNotice(); frame.hidden=false; room.guestLoaded=false; }
   const pb=hostPlayback();
   // 2. host hasn't started yet, or is paused → hold
   if(!pb||pb.paused){
