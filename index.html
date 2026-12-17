@@ -24,15 +24,59 @@
   <link rel="preconnect" href="https://graphql.anilist.co">
   <link rel="preconnect" href="https://s4.anilist.co">
   <link rel="preconnect" href="https://www.gstatic.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://firestore.googleapis.com">
   <meta name="theme-color" content="#0b0c10">
   <meta name="apple-mobile-web-app-title" content="WeFlix">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261217082816">
+  <style>
+    /* Opening screen (shown before anything else loads, so it lives here rather than style.css) */
+    #appSplash{position:fixed;inset:0;z-index:100000;background:#000;display:flex;align-items:center;justify-content:center;transition:opacity .5s ease}
+    .no-splash #appSplash{display:none}
+    #appSplash .splash-inner{display:flex;flex-direction:column;align-items:center;gap:26px;transition:transform .55s cubic-bezier(.4,0,.2,1)}
+    #appSplash .splash-logo{font-family:Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;font-weight:800;font-size:clamp(54px,17vw,104px);letter-spacing:-.055em;line-height:1;color:#e50914;animation:splashIn 1.05s cubic-bezier(.16,.84,.24,1) both,splashGlow 1.8s ease-in-out 1.05s infinite alternate}
+    #appSplash .splash-logo span{color:#fff}
+    #appSplash .splash-bar{position:relative;width:132px;height:3px;border-radius:3px;background:#ffffff1a;overflow:hidden;opacity:0;animation:splashFade .4s ease .75s forwards}
+    #appSplash .splash-bar::after{content:"";position:absolute;top:0;bottom:0;left:-40%;width:40%;border-radius:3px;background:linear-gradient(90deg,transparent,#e50914,transparent);animation:splashRun 1.1s ease-in-out infinite}
+    #appSplash.is-leaving{opacity:0;pointer-events:none}
+    #appSplash.is-leaving .splash-inner{transform:scale(1.14)}
+    @keyframes splashIn{0%{opacity:0;transform:scale(1.65);filter:blur(14px);letter-spacing:.16em}55%{opacity:1;filter:blur(0)}100%{opacity:1;transform:scale(1);letter-spacing:-.055em}}
+    @keyframes splashGlow{from{text-shadow:0 0 0 #e5091400}to{text-shadow:0 0 34px #e5091499,0 0 2px #e50914}}
+    @keyframes splashFade{to{opacity:1}}
+    @keyframes splashRun{to{left:100%}}
+    @media (prefers-reduced-motion:reduce){#appSplash .splash-logo,#appSplash .splash-bar,#appSplash .splash-bar::after{animation:none;opacity:1}}
+  </style>
+  <script>
+    // Opening screen: every time WeFlix opens as an app, but only once per tab in a normal browser.
+    (function(){
+      var app=false, seen=false;
+      try{ app=(window.matchMedia&&matchMedia("(display-mode: standalone)").matches)||navigator.standalone===true; }catch(e){}
+      try{ seen=sessionStorage.getItem("weflix.splashed")==="1"; sessionStorage.setItem("weflix.splashed","1"); }catch(e){}
+      if(!app&&seen) document.documentElement.classList.add("no-splash");
+    })();
+  </script>
+  <link rel="stylesheet" href="/style.css?v=20261217083215">
 </head>
 <body>
+  <div id="appSplash" role="status" aria-label="Loading WeFlix">
+    <div class="splash-inner"><div class="splash-logo">We<span>Flix</span></div><div class="splash-bar"></div></div>
+  </div>
+  <script>
+    (function(){
+      var el=document.getElementById("appSplash");
+      if(!el||document.documentElement.classList.contains("no-splash")){ if(el) el.remove(); return; }
+      var start=Date.now(), done=false;
+      function hide(){
+        if(done) return; done=true;
+        // let the logo play out (about 1.4s), then zoom through it into the site
+        setTimeout(function(){ el.classList.add("is-leaving"); setTimeout(function(){ el.remove(); },560); },Math.max(0,1400-(Date.now()-start)));
+      }
+      window.addEventListener("weflix-session-ready",function(){ setTimeout(hide,250); },{once:true});
+      setTimeout(hide,6000); // never get stuck on it
+    })();
+  </script>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
   <svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7.5 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72L9 4.34a1 1 0 0 0-1.5.86z" fill="currentColor" stroke="none"/></symbol>
@@ -885,6 +929,10 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261217082816"></script>
+  <script>
+    // installable as an app + friendly offline screen (see sw.js)
+    if("serviceWorker" in navigator) window.addEventListener("load",function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); });
+  </script>
+  <script src="/script.js?v=20261217083215"></script>
 </body>
 </html>
