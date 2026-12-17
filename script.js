@@ -3888,7 +3888,8 @@ function guestFollowDirect(data,force){
   }
   const youtube=data.item&&data.item.type==="YouTube";
   const off=Math.abs(directPlayer.currentTime-pb.pos);
-  if(force||(youtube?off>1.2&&Date.now()-(room.lastDirectSeek||0)>4000:off>2)){ seekDirect(pb.pos); room.lastDirectSeek=Date.now(); }
+  // YouTube needs a moment to buffer after a jump, so aim a little ahead of the host
+  if(force||(youtube?off>1.2&&Date.now()-(room.lastDirectSeek||0)>4000:off>2)){ seekDirect(pb.pos+(youtube?1:0)); room.lastDirectSeek=Date.now(); }
   if(directPlayer.paused){
     if(room.holdReason==="tap"&&!force) return; // waiting for a tap; don't spam play()
     directPlayer.play().then(()=>{ if(room&&room.holdReason) hideRoomOverlay(); })
