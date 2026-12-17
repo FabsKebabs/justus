@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=2026121708012520261217075453">
+  <link rel="stylesheet" href="/style.css?v=20261217080500">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -408,13 +408,14 @@
           allowfullscreen
           sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin"></iframe>
-        <!-- Frame for admin-added "Direct" links that are embed pages (YouTube, Vimeo,
-             archive.org). Locked the same way as the main player: no pop-ups, no new tabs,
-             no taking over the page. Embed sites that refuse to run when locked won't play. -->
+        <!-- Unsandboxed frame for admin-added "Direct" links that are embed pages (YouTube,
+             Vimeo, archive.org, other sites' players). Many embed players refuse to run inside
+             a sandbox, so this one has none. It's deliberately separate from the main iframe
+             above, which keeps its sandbox: only Direct embeds take on that risk. (Browsers
+             still stop a cross-origin frame redirecting the whole tab without a click.) -->
         <iframe id="embedPlayer" title="WeFlix video player (embed)"
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowfullscreen
-          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock"
           referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
         <video id="directPlayer" title="WeFlix video player" controls playsinline hidden></video>
         <div class="room-countdown" id="roomCountdown" hidden><span id="roomCountdownNum"><svg class="ico" aria-hidden="true"><use href="#i-pause"/></svg></span><small id="roomCountdownText"></small></div>
@@ -884,6 +885,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=2026121708012520261217075453"></script>
+  <script src="/script.js?v=20261217080500"></script>
 </body>
 </html>
