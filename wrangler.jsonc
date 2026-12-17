@@ -1,0 +1,10 @@
+// Cloudflare hosting settings for WeFlix: a plain static site, no build step.
+{
+  "name": "weflix",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": ".",
+    // unknown paths like /movies get 404.html, which hands them to the app (same as GitHub Pages)
+    "not_found_handling": "404-page"
+  }
+}
