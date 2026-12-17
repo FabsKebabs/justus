@@ -30,7 +30,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="/style.css?v=20261217001429">
+  <link rel="stylesheet" href="/style.css?v=20261217021533">
 </head>
 <body>
   <!-- WeFlix icon set (drawn for WeFlix; 24×24 line icons, colour follows the text) -->
@@ -756,6 +756,11 @@
           const swap=(map)=>{ const out={}; Object.entries(map||{}).forEach(([k,v])=>{ out[k===oldName?newName:k]=v; }); return out; };
           const personal=["watchlist","likes","progress","profile","friends","chatmeta"];
           const oldDocs={};
+          // Reserve the new name first: the database rules let you write under a name whose login
+          // record points at you, so this is what allows copying your things across to it.
+          const me = auth.currentUser;
+          if(!me) throw new Error("signed out");
+          if(nameKey(newName)!==nameKey(oldName)) await setDoc(doc(db,"logins",nameKey(newName)),{email:me.email,uid:me.uid});
           step("Copying your lists and watch progress…");
           const copies=[];
           for(const name of personal){
@@ -797,12 +802,11 @@
           }
           await commitAll(friendOps);
           step("Switching your login…");
-          const me = auth.currentUser;
-          if(me){
-            await setDoc(doc(db,"logins",nameKey(newName)),{email:me.email,uid:me.uid});
-            await setDoc(doc(db,"accounts",me.uid),{username:newName},{merge:true});
-            if(nameKey(newName)!==nameKey(oldName)) await deleteDoc(doc(db,"logins",nameKey(oldName))).catch(()=>{});
-          }
+          // the old name goes on your record so you can still tidy up what's left under it
+          const current = await getDoc(doc(db,"accounts",me.uid));
+          const formerNames = [...((current.exists() && Array.isArray(current.data().formerNames)) ? current.data().formerNames : []), oldName];
+          await setDoc(doc(db,"accounts",me.uid),{username:newName, formerNames},{merge:true});
+          if(nameKey(newName)!==nameKey(oldName)) await deleteDoc(doc(db,"logins",nameKey(oldName))).catch(()=>{});
           // and in the old list, while it still exists
           try{
             const legacy = await getDoc(doc(db,"config","passwords"));
@@ -881,6 +885,6 @@
     window.weflixFirebaseReady=true;
     window.dispatchEvent(new Event("weflix-session-ready"));
   </script>
-  <script src="/script.js?v=20261217001429"></script>
+  <script src="/script.js?v=20261217021533"></script>
 </body>
 </html>

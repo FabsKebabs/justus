@@ -1,11 +1,29 @@
 rules_version = '2';
-// WeFlix database lock: only people with an account made by the admin can read or change
-// anything. Paste into Firebase console → Firestore Database → Rules → Publish.
+// WeFlix database lock. Paste into Firebase console → Firestore Database → Rules → Publish.
+// - Only people with an account the admin made can read or change anything.
+// - People can only change their own things; friend requests only touch your own entry in
+//   someone's friends list; private chats and Our Lists are only for the two people in them.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function member() { return signedIn() && exists(/databases/$(database)/documents/accounts/$(request.auth.uid)); }
-    function admin() { return member() && get(/databases/$(database)/documents/accounts/$(request.auth.uid)).data.admin == true; }
+    function accountPath() { return /databases/$(database)/documents/accounts/$(request.auth.uid); }
+    function member() { return signedIn() && exists(accountPath()); }
+    function me() { return get(accountPath()).data; }
+    function admin() { return member() && me().admin == true; }
+    function loginPath(name) { return /databases/$(database)/documents/logins/$(name.lower()); }
+    // a username whose login record points at you (your name, or one you're renaming to)
+    function loginMine(name) { return exists(loginPath(name)) && get(loginPath(name)).data.uid == request.auth.uid; }
+    // a username that's yours: your current name, a name you're renaming to, or one you used to
+    // have that nobody else has taken since (so you can tidy up after a rename)
+    function mine(name) {
+      return member() && (name == me().username || loginMine(name)
+        || (name in me().get('formerNames', []) && !exists(loginPath(name))));
+    }
+    // private chat / Our List spaces are named pair__<name>__<name>
+    function inPair(pair) {
+      let parts = pair.split('__');
+      return parts.size() == 3 && parts[0] == 'pair' && (mine(parts[1]) || mine(parts[2]));
+    }
 
     // username -> login email, for the login form: one name at a time, never the whole list
     match /logins/{name} {
@@ -16,7 +34,7 @@ service cloud.firestore {
       allow delete: if admin() || (member() && resource.data.uid == request.auth.uid);
     }
 
-    // who each login is; only the admin adds or removes people, everyone can rename themselves
+    // who each login is; only the admin adds or removes people
     match /accounts/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow read: if member();
@@ -25,9 +43,14 @@ service cloud.firestore {
         && request.resource.data.username == "Fabs" && request.resource.data.admin == true
         && !exists(/databases/$(database)/documents/logins/fabs));
       allow delete: if admin();
+      // you can rename yourself, only to a name whose login you hold, and your old name is kept
       allow update: if admin() || (signedIn() && request.auth.uid == uid
         && request.resource.data.admin == resource.data.admin
-        && request.resource.data.email == resource.data.email);
+        && request.resource.data.email == resource.data.email
+        && ((request.resource.data.username == resource.data.username
+              && request.resource.data.get('formerNames', []) == resource.data.get('formerNames', []))
+            || (loginMine(request.resource.data.username)
+              && request.resource.data.get('formerNames', []) == resource.data.get('formerNames', []).concat([resource.data.username]))));
     }
 
     // site settings (Direct sources, the old login list): members read, only the admin changes
@@ -36,11 +59,38 @@ service cloud.firestore {
       allow write: if admin();
     }
 
-    // everything else: members only
-    match /users/{rest=**} { allow read, write: if member(); }
-    match /watchlists/{rest=**} { allow read, write: if member(); }
-    match /rooms/{rest=**} { allow read, write: if member(); }
-    match /sessions/{rest=**} { allow read, write: if member(); }
-    match /activity/{rest=**} { allow read, write: if member(); }
+    // everyone's own space: lists, likes, progress, profile, friends, chat read-markers;
+    // plus the pair__a__b spaces for private chats and Our Lists
+    match /users/{u} {
+      allow read: if member();
+      allow write: if mine(u);
+    }
+    match /users/{u}/{area}/{id} {
+      allow read: if member() && (
+        ((area == 'messages' || area == 'ourlist') && inPair(u))
+        || ((area == 'friends' || area == 'chatmeta') && (mine(u) || mine(id)))
+        || !(area in ['messages', 'ourlist', 'friends', 'chatmeta']));
+      allow write: if member() && (
+        ((area == 'messages' || area == 'ourlist') && inPair(u))
+        || ((area == 'friends' || area == 'chatmeta') && (mine(u) || mine(id)))
+        || (!(area in ['messages', 'ourlist', 'friends', 'chatmeta']) && mine(u)));
+    }
+    match /watchlists/{u}/{rest=**} {
+      allow read: if member();
+      allow write: if mine(u);
+    }
+
+    // what you watched and which devices you're signed in on: you (and the admin)
+    match /activity/{u}/{rest=**} {
+      allow read, write: if mine(u) || admin();
+    }
+    match /sessions/{u} {
+      allow read, write: if mine(u) || admin();
+    }
+
+    // watch-together rooms are shared by everyone in them
+    match /rooms/{rest=**} {
+      allow read, write: if member();
+    }
   }
 }
